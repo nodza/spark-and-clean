@@ -170,6 +170,12 @@ const BookingSchema = new Schema(
       type: String,
       enum: ["gauteng", "cape-town"],
     },
+    /** One-way kilometres for the collection fee. Absent on older bookings. */
+    collectionDistanceKm: { type: Number, min: 0 },
+    /** Driver trips charged. Absent on older bookings. */
+    collectionTrips: { type: Number, min: 0, max: 2 },
+    /** Collection fee in whole rands. Absent on older bookings. */
+    collectionFeeRand: { type: Number, min: 0 },
     /** Return day once READY — optional until ops schedules delivery. */
     deliveryDate: { type: String, trim: true },
     deliverySlot: {

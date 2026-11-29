@@ -104,6 +104,15 @@ export interface Booking {
   /** Gauteng (Kya Sand) or Cape Town (Maitland) when either leg is at the branch. */
   branchKey?: "gauteng" | "cape-town";
   /**
+   * One-way kilometres used for the collection fee. Absent on older bookings.
+   * Zero when both legs are at the branch.
+   */
+  collectionDistanceKm?: number;
+  /** Driver trips charged for the collection fee. 0, 1, or 2. Absent on older bookings. */
+  collectionTrips?: number;
+  /** Collection fee in whole rands. Absent on older bookings, which stay at the saved price. */
+  collectionFeeRand?: number;
+  /**
    * Return window once the rug is READY. Optional until ops schedules delivery.
    * Calendar day `yyyy-MM-dd`.
    */

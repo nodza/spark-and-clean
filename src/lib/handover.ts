@@ -3,7 +3,7 @@ import { branchContacts, type BranchContact } from "@/data/branchContacts";
 /**
  * How a rug reaches the branch, and how it goes home.
  * Missing values mean collection and delivery, so older bookings stay the same.
- * The price does not change for a branch drop-off or collect until that is decided.
+ * Rug cleaning is the same for a branch visit. A driver trip adds a collection fee.
  */
 export const HANDOVER_IN = ["collection", "dropoff"] as const;
 export const HANDOVER_OUT = ["delivery", "collect"] as const;

@@ -144,18 +144,21 @@ describe("POST /api/bookings confirm coupon", () => {
       estimate.totalMax
     );
     const payload = writtenPayload();
+    const collectionFeeRand = payload.collectionFeeRand;
+    expect(payload.collectionTrips).toBe(2);
+    expect(collectionFeeRand).toEqual(expect.any(Number));
+    expect(Number(collectionFeeRand)).toBeGreaterThan(0);
     expect(payload.promotion).toEqual({
       couponId: "coupon-1",
       code: "SPARK10",
       discountCents: applied.discountCents,
-      amountDueCents: estimateQuoteMidpointCents(
-        applied.estimateMin,
-        applied.estimateMax
-      ),
+      amountDueCents:
+        estimateQuoteMidpointCents(applied.estimateMin, applied.estimateMax) +
+        Number(collectionFeeRand) * 100,
     });
     expect(payload.couponCode).toBe("SPARK10");
-    expect(payload.estimatedPriceMin).toBe(applied.estimateMin);
-    expect(payload.estimatedPriceMax).toBe(applied.estimateMax);
+    expect(payload.estimatedPriceMin).toBe(applied.estimateMin + Number(collectionFeeRand));
+    expect(payload.estimatedPriceMax).toBe(applied.estimateMax + Number(collectionFeeRand));
     expect(payload.paymentStatus).toBe("UNPAID");
     expect(payload.promotion).not.toMatchObject({ discountCents: 1 });
     expect(couponFindOneAndUpdate).toHaveBeenCalledWith(
@@ -175,10 +178,13 @@ describe("POST /api/bookings confirm coupon", () => {
       addOns: { odourRemoval: false, stainProtection: true },
     });
     const payload = writtenPayload();
+    const collectionFeeRand = Number(payload.collectionFeeRand);
     expect(payload.promotion).toBeUndefined();
     expect(payload.couponCode).toBeUndefined();
-    expect(payload.estimatedPriceMin).toBe(estimate.totalMin);
-    expect(payload.estimatedPriceMax).toBe(estimate.totalMax);
+    expect(payload.collectionTrips).toBe(2);
+    expect(collectionFeeRand).toBeGreaterThan(0);
+    expect(payload.estimatedPriceMin).toBe(estimate.totalMin + collectionFeeRand);
+    expect(payload.estimatedPriceMax).toBe(estimate.totalMax + collectionFeeRand);
     expect(payload.paymentStatus).toBe("UNPAID");
     expect(payload.estimatedPriceMin).not.toBe(1);
     expect(paymentCreate).not.toHaveBeenCalled();
@@ -449,6 +455,8 @@ describe("POST /api/bookings confirm coupon", () => {
       suburb: "Kya Sand",
     });
     expect(writtenPayload().collectionSlot).toBeUndefined();
+    expect(writtenPayload().collectionFeeRand).toBe(0);
+    expect(writtenPayload().collectionTrips).toBe(0);
   });
 
   it("sends a confirmation for a guest and for a signed-in client", async () => {

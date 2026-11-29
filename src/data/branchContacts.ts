@@ -21,6 +21,8 @@ export type BranchContact = {
   googleMapsQuery: string;
   /** Official Google Maps place embed (same pins as sparkandclean.co.za) */
   mapsEmbedUrl: string;
+  /** Branch pin from the maps embed. The collection fee is measured from here. */
+  coordinates: { lat: number; lng: number };
 };
 
 export const branchContacts: BranchContact[] = [
@@ -45,7 +47,8 @@ export const branchContacts: BranchContact[] = [
     whatsapp: "064 289 2384",
     googleMapsQuery: "Spark and Clean, Unit 1 Ohm Street Industrial Park, Kya Sand, Randburg",
     mapsEmbedUrl:
-      "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4145.431243294435!2d27.9483691!3d-26.025773199999996!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x1e959f5d6b384ac3%3A0xabba2a49b41a73ff!2sSpark%20and%20Clean!5e1!3m2!1sen!2sza!4v1742759721488!5m2!1sen!2sza"
+      "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4145.431243294435!2d27.9483691!3d-26.025773199999996!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x1e959f5d6b384ac3%3A0xabba2a49b41a73ff!2sSpark%20and%20Clean!5e1!3m2!1sen!2sza!4v1742759721488!5m2!1sen!2sza",
+    coordinates: { lat: -26.025773, lng: 27.948369 },
   },
   {
     id: "cape-town",
@@ -67,6 +70,7 @@ export const branchContacts: BranchContact[] = [
     whatsapp: "064 043 6902",
     googleMapsQuery: "Spark and Clean Cape Town, 969 Voortrekker Road, Olympic Park, Maitland",
     mapsEmbedUrl:
-      "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3828.4205347460447!2d18.535237676225027!3d-33.91369037320963!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x1dcc5ba239eda963%3A0xe2d25d1c05188002!2sSpark%20and%20Clean%20Cape%20Town!5e1!3m2!1sen!2sza!4v1742759943953!5m2!1sen!2sza"
+      "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3828.4205347460447!2d18.535237676225027!3d-33.91369037320963!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x1dcc5ba239eda963%3A0xe2d25d1c05188002!2sSpark%20and%20Clean%20Cape%20Town!5e1!3m2!1sen!2sza!4v1742759943953!5m2!1sen!2sza",
+    coordinates: { lat: -33.91369, lng: 18.535238 },
   }
 ];

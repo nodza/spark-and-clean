@@ -17,6 +17,7 @@ import {
 } from "@/components/booking/BookingWizardShell";
 import { generateBookingReference } from "@/lib/bookingReference";
 import { estimateBookingPrice } from "@/lib/bookingEstimate";
+import { quoteCollectionFee } from "@/lib/collectionFee";
 import { localCalendarDate } from "@/lib/localCalendarDate";
 import { estimateQuoteMidpointCents } from "@/lib/promotion/applyCoupon";
 import {
@@ -388,23 +389,35 @@ export default function BookingWizard() {
   ].filter(Boolean).length;
 
   const hasCoupon = Boolean(formData.couponCode?.trim());
-  const quotedMin =
+  const collectionFee = quoteCollectionFee({
+    handoverIn: formData.handoverIn,
+    handoverOut: formData.handoverOut,
+    branchKey: formData.branchKey,
+    suburb: formData.suburb,
+    city: formData.city,
+    coordinates: formData.coordinates,
+  });
+  const cleaningMin =
     hasCoupon && typeof formData.estimatedPriceMin === "number"
       ? formData.estimatedPriceMin
       : estimate.totalMin;
-  const quotedMax =
+  const cleaningMax =
     hasCoupon && typeof formData.estimatedPriceMax === "number"
       ? formData.estimatedPriceMax
       : estimate.totalMax;
+  const quotedMin = cleaningMin + collectionFee.feeRand;
+  const quotedMax = cleaningMax + collectionFee.feeRand;
   const priceKnown = !estimate.dimensionsSkipped && estimate.totalMin > 0;
   const formatRand = (rands: number) => `R${Math.round(rands)}`;
   const formatCents = (cents: number) => `R${Math.round(cents / 100)}`;
 
-  const estimatePrimary = priceKnown ? formatRand(estimate.totalMin) : "TBC";
+  const estimateWithFeeMin = estimate.totalMin + collectionFee.feeRand;
+  const estimateWithFeeMax = estimate.totalMax + collectionFee.feeRand;
+  const estimatePrimary = priceKnown ? formatRand(estimateWithFeeMin) : "TBC";
   const estimateHint = !priceKnown
     ? "Measured on pickup"
-    : estimate.totalMax > estimate.totalMin
-      ? `up to ${formatRand(estimate.totalMax)}`
+    : estimateWithFeeMax > estimateWithFeeMin
+      ? `up to ${formatRand(estimateWithFeeMax)}`
       : undefined;
 
   const discountCents =
@@ -416,15 +429,16 @@ export default function BookingWizard() {
         ? Math.max(
             0,
             estimateQuoteMidpointCents(estimate.totalMin, estimate.totalMax) -
-              estimateQuoteMidpointCents(quotedMin, quotedMax)
+              estimateQuoteMidpointCents(cleaningMin, cleaningMax)
           )
         : 0;
   const amountDueCents =
-    hasCoupon &&
+    (hasCoupon &&
     typeof formData.promotion?.amountDueCents === "number" &&
     formData.promotion.amountDueCents >= 0
       ? formData.promotion.amountDueCents
-      : estimateQuoteMidpointCents(quotedMin, quotedMax);
+      : estimateQuoteMidpointCents(cleaningMin, cleaningMax)) +
+    collectionFee.feeRand * 100;
 
   const isLastStep = step === totalSteps;
   const photosBlocking = step === 2 && (photoGate.busy || photoGate.failed);

@@ -10,6 +10,7 @@ import {
   isOfficeCollect,
   isOfficeDropoff,
 } from "@/lib/handover";
+import { collectionFeeSummary, quoteCollectionFee } from "@/lib/collectionFee";
 
 interface StepProps {
   data: Partial<Booking>;
@@ -61,6 +62,23 @@ export function Step5Review({ data, termsAccepted, onTermsAcceptedChange }: Step
   const dropoff = isOfficeDropoff(data);
   const collect = isOfficeCollect(data);
   const branch = branchForBooking(data);
+  const collectionFee = quoteCollectionFee({
+    handoverIn: data.handoverIn,
+    handoverOut: data.handoverOut,
+    branchKey: data.branchKey,
+    suburb: data.suburb,
+    city: data.city,
+    coordinates: data.coordinates,
+  });
+  const priceMin =
+    typeof data.estimatedPriceMin === "number"
+      ? data.estimatedPriceMin + collectionFee.feeRand
+      : null;
+  const priceMax =
+    typeof data.estimatedPriceMax === "number"
+      ? data.estimatedPriceMax + collectionFee.feeRand
+      : null;
+
   const collectionSlot =
     data.collectionSlot === "MORNING"
       ? "Morning · 08:00 – 12:00"
@@ -144,8 +162,9 @@ export function Step5Review({ data, termsAccepted, onTermsAcceptedChange }: Step
           <WalletCards className="h-4 w-4 text-primary" aria-hidden="true" /> Est. Total Price
         </h3>
         <p className="mt-3 text-2xl font-bold text-primary">
-          {data.estimatedPriceMin != null && data.estimatedPriceMax != null ? `R${data.estimatedPriceMin} – R${data.estimatedPriceMax}` : "Pending"}
+          {priceMin != null && priceMax != null ? `R${priceMin} – R${priceMax}` : "Pending"}
         </p>
+        <p className="mt-2 text-sm text-muted-foreground">{collectionFeeSummary(collectionFee)}</p>
         <p className="mt-1 text-xs text-muted-foreground">Final pricing is confirmed after driver verification.</p>
       </section>
 
