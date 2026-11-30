@@ -25,6 +25,7 @@ import { healInvoiceSettlement } from "@/lib/payments/ledger";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
 import { deliveryClientId, punchOnce } from "@/lib/promotion/loyalty";
 import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
+import { isOfficeCollect } from "@/lib/handover";
 import { notifyDriverAssigned } from "@/lib/email/staffNotifications";
 import { creditReferrerOnce } from "@/lib/referral";
 import {
@@ -281,6 +282,12 @@ export async function PATCH(request: Request, { params }: Params) {
       if (existingClient.status !== "READY") {
         return NextResponse.json(
           { error: "Schedule delivery once the rug is READY." },
+          { status: 409 }
+        );
+      }
+      if (isOfficeCollect(existingClient)) {
+        return NextResponse.json(
+          { error: "This rug is collected from the branch. It does not need a delivery driver." },
           { status: 409 }
         );
       }

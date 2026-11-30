@@ -156,6 +156,38 @@ describe("priceAfterMeasurement", () => {
     expect(expected.discountCents).toBeGreaterThan(0);
   });
 
+  it("adds a saved collection fee and leaves an older booking without one", () => {
+    const addOns = { odourRemoval: false, stainProtection: false };
+    const plain = priceAfterMeasurement({
+      rugType: "Persian",
+      addOns,
+      widthM: 2,
+      lengthM: 3,
+      coupon: null,
+      amountPaidCents: 0,
+      measuredAt,
+    });
+    const withFee = priceAfterMeasurement({
+      rugType: "Persian",
+      addOns,
+      widthM: 2,
+      lengthM: 3,
+      coupon: null,
+      amountPaidCents: 0,
+      measuredAt,
+      collectionFeeRand: 200,
+    });
+    expect(plain.ok && withFee.ok).toBe(true);
+    if (!plain.ok || !withFee.ok) return;
+    const plainDue = (plain.write.set.billing as { amountDueCents: number }).amountDueCents;
+    expect(withFee.write.set.billing).toMatchObject({ amountDueCents: plainDue + 20_000 });
+    expect(withFee.write.set.measuredQuote).toMatchObject({
+      estimatedPriceMin:
+        (plain.write.set.measuredQuote as { estimatedPriceMin: number }).estimatedPriceMin + 200,
+      amountDueCents: plainDue + 20_000,
+    });
+  });
+
   it("counts older add-on field names", () => {
     const modern = priceAfterMeasurement({
       rugType: "Kilim",

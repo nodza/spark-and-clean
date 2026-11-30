@@ -21,6 +21,9 @@ import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
 import { parseRugPhotoKeys } from "@/lib/rugPhotos";
 import { isClientRole, isFullAccount, isPersistedClient } from "@/types/user";
 import { attachGeocodedCoordinates } from "@/lib/geocode/provider";
+import { normalizeBookingHandover } from "@/lib/handover";
+import { quoteCollectionFee } from "@/lib/collectionFee";
+import type { Coordinates } from "@/types/booking";
 
 export async function GET() {
   try {
@@ -249,6 +252,11 @@ export async function POST(request: Request) {
       payload.userId = session.id;
     }
 
+    const handoverError = normalizeBookingHandover(payload);
+    if (handoverError) {
+      return NextResponse.json({ error: handoverError }, { status: 400 });
+    }
+
     try {
       await attachGeocodedCoordinates(payload);
     } catch (geoErr) {
@@ -259,6 +267,34 @@ export async function POST(request: Request) {
     }
     if (typeof payload.postalCode === "string" && !payload.postalCode.trim()) {
       delete payload.postalCode;
+    }
+
+    const coordinates = readPayloadCoordinates(payload.coordinates);
+    const collectionFee = quoteCollectionFee({
+      handoverIn: payload.handoverIn === "dropoff" ? "dropoff" : "collection",
+      handoverOut: payload.handoverOut === "collect" ? "collect" : "delivery",
+      branchKey: typeof payload.branchKey === "string" ? payload.branchKey : undefined,
+      suburb: typeof payload.suburb === "string" ? payload.suburb : "",
+      city: typeof payload.city === "string" ? payload.city : "",
+      coordinates,
+    });
+    payload.collectionDistanceKm = collectionFee.distanceKm;
+    payload.collectionTrips = collectionFee.trips;
+    payload.collectionFeeRand = collectionFee.feeRand;
+    payload.estimatedPriceMin =
+      Number(payload.estimatedPriceMin) + collectionFee.feeRand;
+    payload.estimatedPriceMax =
+      Number(payload.estimatedPriceMax) + collectionFee.feeRand;
+    if (
+      collectionFee.feeRand > 0 &&
+      payload.promotion &&
+      typeof payload.promotion === "object" &&
+      !Array.isArray(payload.promotion)
+    ) {
+      const promotion = payload.promotion as { amountDueCents?: unknown };
+      if (typeof promotion.amountDueCents === "number") {
+        promotion.amountDueCents += collectionFee.feeRand * 100;
+      }
     }
 
     let claimedCode: string | null = null;
@@ -348,4 +384,12 @@ export async function POST(request: Request) {
     console.error("[api/bookings POST]", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+function readPayloadCoordinates(value: unknown): Coordinates | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as { lat?: unknown; lng?: unknown };
+  if (typeof raw.lat !== "number" || typeof raw.lng !== "number") return undefined;
+  if (!Number.isFinite(raw.lat) || !Number.isFinite(raw.lng)) return undefined;
+  return { lat: raw.lat, lng: raw.lng };
 }
