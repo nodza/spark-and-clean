@@ -21,10 +21,12 @@ import type { BookingStatus } from "@/types/booking";
 import { hasRugTagCode, technicianFieldUpdate } from "@/lib/fieldStatus";
 import { commitMeasuredSize } from "@/lib/measuredPrice";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
+import { healInvoiceSettlement } from "@/lib/payments/ledger";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
 import { deliveryClientId, punchOnce } from "@/lib/promotion/loyalty";
 import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
 import { isOfficeCollect } from "@/lib/handover";
+import { notifyDriverAssigned } from "@/lib/email/staffNotifications";
 import { creditReferrerOnce } from "@/lib/referral";
 import {
   effectiveDeliveryDriverId,
@@ -122,6 +124,12 @@ export async function GET(_request: Request, { params }: Params) {
     const session = await getSession();
 
     await connectDB();
+    try {
+      await healInvoiceSettlement(id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "invoice heal failed";
+      console.error("[api/bookings GET] invoice heal", message);
+    }
     const doc = await Booking.findOne({ id }).lean();
     if (!doc) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -507,6 +515,27 @@ export async function PATCH(request: Request, { params }: Params) {
       });
     } catch (err) {
       console.error("[api/bookings] customer email", err);
+    }
+
+    if (wantsAssign) {
+      const previousDriverId =
+        typeof existing.assignedDriverId === "string"
+          ? existing.assignedDriverId.trim()
+          : "";
+      const nextDriverId =
+        typeof $set.assignedDriverId === "string" ? $set.assignedDriverId.trim() : "";
+      if (nextDriverId && nextDriverId !== previousDriverId) {
+        try {
+          await notifyDriverAssigned({
+            booking: client,
+            previousDriverId,
+            nextDriverId,
+            previousUpdatedAt: existing.updatedAt,
+          });
+        } catch (err) {
+          console.error("[api/bookings] driver email", err);
+        }
+      }
     }
     return NextResponse.json(await withJobVehicles(client, session));
   } catch (err) {
