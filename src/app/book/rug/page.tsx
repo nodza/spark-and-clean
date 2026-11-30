@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Step1Details } from "@/components/booking/Step1Details";
 import { Step2Photos } from "@/components/booking/Step2Photos";
-import { Step3Location } from "@/components/booking/Step3Location";
+import {
+  Step3Location,
+  type Step3LocationHandle,
+} from "@/components/booking/Step3Location";
 import { Step4Price } from "@/components/booking/Step4Price";
 import { Step5Review } from "@/components/booking/Step5Review";
 import { BookingSuccessPanel } from "@/components/booking/BookingSuccessPanel";
@@ -14,6 +17,7 @@ import {
 } from "@/components/booking/BookingWizardShell";
 import { generateBookingReference } from "@/lib/bookingReference";
 import { estimateBookingPrice } from "@/lib/bookingEstimate";
+import { quoteCollectionFee } from "@/lib/collectionFee";
 import { localCalendarDate } from "@/lib/localCalendarDate";
 import { estimateQuoteMidpointCents } from "@/lib/promotion/applyCoupon";
 import {
@@ -27,6 +31,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookingStore } from "@/store/useBookingStore";
 import { Booking, Customer } from "@/types/booking";
 import { isPersistedClient } from "@/types/user";
+import { branchByKey } from "@/lib/handover";
 
 function latestBookingForEmail(bookings: Booking[], email: string): Booking | undefined {
   const needle = email.toLowerCase();
@@ -50,18 +55,34 @@ function buildSubmittedBooking(
     phone: "",
   };
 
+  const inbound = formData.handoverIn === "dropoff" ? "dropoff" : "collection";
+  const outbound = formData.handoverOut === "collect" ? "collect" : "delivery";
+  const branch =
+    inbound === "dropoff" || outbound === "collect"
+      ? branchByKey(formData.branchKey)
+      : null;
+  const officeOnly = inbound === "dropoff" && outbound === "collect" && branch;
+
   return {
     id: bookingId,
     customer: {
       ...customer,
       id: customer.id || `guest-${Date.now()}`,
     },
-    suburb: formData.suburb || "",
-    addressLine1: formData.addressLine1 || "",
-    city: formData.city || "",
+    handoverIn: inbound,
+    handoverOut: outbound,
+    ...(branch ? { branchKey: branch.id } : {}),
+    suburb: officeOnly ? branch.area : formData.suburb || "",
+    addressLine1: officeOnly ? branch.address : formData.addressLine1 || "",
+    city: officeOnly ? branch.serviceCity : formData.city || "",
+    ...(formData.postalCode?.trim()
+      ? { postalCode: formData.postalCode.trim() }
+      : {}),
     coordinates: formData.coordinates,
     collectionDate: formData.collectionDate || localCalendarDate(),
-    collectionSlot: formData.collectionSlot || "MORNING",
+    ...(inbound === "collection"
+      ? { collectionSlot: formData.collectionSlot || "MORNING" }
+      : {}),
     rug: formData.rug || {
       type: "",
       widthM: null,
@@ -102,6 +123,9 @@ export default function BookingWizard() {
   const [sizeSkipped, setSizeSkipped] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [locatingAddress, setLocatingAddress] = useState(false);
+  const locatingRef = useRef(false);
+  const step3Ref = useRef<Step3LocationHandle>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [photoGate, setPhotoGate] = useState({ busy: false, failed: false });
   const onPhotoGate = useCallback(
@@ -119,6 +143,8 @@ export default function BookingWizard() {
       stainProtection: false,
     },
     customer: { id: "", name: "", email: "", phone: "" },
+    handoverIn: "collection",
+    handoverOut: "delivery",
   });
 
   useEffect(() => {
@@ -203,7 +229,8 @@ export default function BookingWizard() {
     formData.promotion,
   ]);
 
-  const nextStep = () => {
+  const nextStep = async () => {
+    if (locatingRef.current) return;
     if (step === 1) {
       if (!formData.rug?.type) {
         setShowTypeError(true);
@@ -229,7 +256,20 @@ export default function BookingWizard() {
     if (step === 2) setSubmitError(null);
 
     if (step === 3) {
-      const contactErrors = validateStep3Contact(formData);
+      locatingRef.current = true;
+      setLocatingAddress(true);
+      let patch: Partial<Booking> = {};
+      try {
+        patch = (await step3Ref.current?.prepareAddress()) ?? {};
+      } catch {
+        patch = {};
+      } finally {
+        locatingRef.current = false;
+        setLocatingAddress(false);
+      }
+      const draft = { ...formData, ...patch };
+      const contactErrors = validateStep3Contact(draft);
+      setFormData((prev) => ({ ...prev, ...patch }));
       setStep3Errors(contactErrors);
       if (hasFieldErrors(contactErrors)) {
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -297,7 +337,13 @@ export default function BookingWizard() {
       email: sessionEmail || formData.customer?.email || "",
     };
 
-    const bookingId = generateBookingReference(formData.city);
+    const branchForRef =
+      formData.handoverIn === "dropoff" || formData.handoverOut === "collect"
+        ? branchByKey(formData.branchKey)
+        : null;
+    const bookingId = generateBookingReference(
+      formData.city || branchForRef?.serviceCity
+    );
     const booking = buildSubmittedBooking(
       {
         ...formData,
@@ -343,23 +389,35 @@ export default function BookingWizard() {
   ].filter(Boolean).length;
 
   const hasCoupon = Boolean(formData.couponCode?.trim());
-  const quotedMin =
+  const collectionFee = quoteCollectionFee({
+    handoverIn: formData.handoverIn,
+    handoverOut: formData.handoverOut,
+    branchKey: formData.branchKey,
+    suburb: formData.suburb,
+    city: formData.city,
+    coordinates: formData.coordinates,
+  });
+  const cleaningMin =
     hasCoupon && typeof formData.estimatedPriceMin === "number"
       ? formData.estimatedPriceMin
       : estimate.totalMin;
-  const quotedMax =
+  const cleaningMax =
     hasCoupon && typeof formData.estimatedPriceMax === "number"
       ? formData.estimatedPriceMax
       : estimate.totalMax;
+  const quotedMin = cleaningMin + collectionFee.feeRand;
+  const quotedMax = cleaningMax + collectionFee.feeRand;
   const priceKnown = !estimate.dimensionsSkipped && estimate.totalMin > 0;
   const formatRand = (rands: number) => `R${Math.round(rands)}`;
   const formatCents = (cents: number) => `R${Math.round(cents / 100)}`;
 
-  const estimatePrimary = priceKnown ? formatRand(estimate.totalMin) : "TBC";
+  const estimateWithFeeMin = estimate.totalMin + collectionFee.feeRand;
+  const estimateWithFeeMax = estimate.totalMax + collectionFee.feeRand;
+  const estimatePrimary = priceKnown ? formatRand(estimateWithFeeMin) : "TBC";
   const estimateHint = !priceKnown
     ? "Measured on pickup"
-    : estimate.totalMax > estimate.totalMin
-      ? `up to ${formatRand(estimate.totalMax)}`
+    : estimateWithFeeMax > estimateWithFeeMin
+      ? `up to ${formatRand(estimateWithFeeMax)}`
       : undefined;
 
   const discountCents =
@@ -371,15 +429,16 @@ export default function BookingWizard() {
         ? Math.max(
             0,
             estimateQuoteMidpointCents(estimate.totalMin, estimate.totalMax) -
-              estimateQuoteMidpointCents(quotedMin, quotedMax)
+              estimateQuoteMidpointCents(cleaningMin, cleaningMax)
           )
         : 0;
   const amountDueCents =
-    hasCoupon &&
+    (hasCoupon &&
     typeof formData.promotion?.amountDueCents === "number" &&
     formData.promotion.amountDueCents >= 0
       ? formData.promotion.amountDueCents
-      : estimateQuoteMidpointCents(quotedMin, quotedMax);
+      : estimateQuoteMidpointCents(cleaningMin, cleaningMax)) +
+    collectionFee.feeRand * 100;
 
   const isLastStep = step === totalSteps;
   const photosBlocking = step === 2 && (photoGate.busy || photoGate.failed);
@@ -413,7 +472,9 @@ export default function BookingWizard() {
       onBack={prevStep}
       onContinue={isLastStep ? confirmBooking : nextStep}
       continueLabel={
-        isLastStep ? (
+        locatingAddress ? (
+          "Finding address…"
+        ) : isLastStep ? (
           isSubmitting ? (
             "Confirming..."
           ) : (
@@ -426,7 +487,8 @@ export default function BookingWizard() {
           "Continue →"
         )
       }
-      continueDisabled={continueDisabled}
+      continueDisabled={continueDisabled || locatingAddress}
+      backDisabled={locatingAddress}
       continueHint={
         step === 2 && photoGate.busy
           ? "Uploading photos."
@@ -460,11 +522,13 @@ export default function BookingWizard() {
       )}
       {step === 3 && (
         <Step3Location
+          ref={step3Ref}
           data={formData}
           update={updateFormData}
           emailReadOnly={isLoggedInCustomer}
           errors={step3Errors}
           onClearError={clearStep3Error}
+          locating={locatingAddress}
         />
       )}
       {step === 4 && <Step4Price data={formData} update={updateFormData} />}

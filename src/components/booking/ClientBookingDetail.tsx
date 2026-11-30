@@ -15,6 +15,7 @@ import {
   amountDueCentsForBooking,
   balanceAmountCents,
   depositAmountCents,
+  refundOverageCents,
   DEPOSIT_FRACTION,
 } from "@/lib/payments/deposit";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
@@ -22,7 +23,9 @@ import { telHref, whatsappHref } from "@/lib/phone";
 import { PayButton } from "@/components/payments/PayButton";
 import type { AuthUser } from "@/lib/authClient";
 import type { Booking, BookingStatus } from "@/types/booking";
+import { formatServiceAreaLabel } from "@/types/user";
 import { formatQuoteRange, formatRandCents } from "@/lib/priceFormat";
+import { initialBookingTab } from "@/lib/bookingPageTab";
 import { cn } from "@/lib/utils";
 
 type TabId = "tracking" | "items" | "invoice";
@@ -117,7 +120,7 @@ export function ClientBookingDetail({
   const searchParams = useSearchParams();
   const checkout = searchParams.get("checkout");
   const [tab, setTab] = useState<TabId>(
-    checkout === "success" || checkout === "cancel" ? "invoice" : "tracking"
+    initialBookingTab(checkout, searchParams.get("tab"))
   );
   const statusMeta = BOOKING_STATUS_STEPS.find((step) => step.id === booking.status);
   const statusLabel =
@@ -139,6 +142,7 @@ export function ClientBookingDetail({
   const amountDueCents = amountDueCentsForBooking(booking);
   const depositCents = depositAmountCents(amountDueCents);
   const outstandingCents = balanceAmountCents(booking);
+  const refundDueCents = refundOverageCents(booking);
   const afterDepositCents = Math.max(0, amountDueCents - depositCents);
   const depositPercent = Math.round(DEPOSIT_FRACTION * 100);
   const payment = paymentStatusPresentation(booking.paymentStatus);
@@ -186,8 +190,13 @@ export function ClientBookingDetail({
           <p className="mt-2 flex items-start gap-2 break-words text-[14.5px] text-[#6b7280]">
             <MapPin className="mt-0.5 size-4 shrink-0 text-[#0a7a63]" aria-hidden />
             <span>
-              {[booking.addressLine1, booking.suburb, booking.city]
-                .map((part) => part.trim())
+              {[
+                booking.addressLine1,
+                booking.suburb,
+                booking.city ? formatServiceAreaLabel(booking.city) : "",
+                booking.postalCode,
+              ]
+                .map((part) => part?.trim() ?? "")
                 .filter(Boolean)
                 .join(", ")}
             </span>
@@ -337,7 +346,7 @@ export function ClientBookingDetail({
                 </p>
                 <p className="mt-[3px] text-[12.5px] text-[#9aa0a6]">
                   {booking.assignedDriverId
-                    ? `${booking.city} collections`
+                    ? `${formatServiceAreaLabel(booking.city)} collections`
                     : "We'll confirm before collection"}
                 </p>
               </div>
@@ -431,13 +440,8 @@ export function ClientBookingDetail({
             >
               <p className="text-[15px] font-extrabold text-[#b33232]">Refund due</p>
               <p className="mt-1 text-[13px] leading-relaxed text-[#7a2424]">
-                You&apos;ve paid {formatRand(booking.billing?.amountPaidCents ?? 0)} and
-                the final price is {formatRand(amountDueCents)}. We&apos;ll refund the
-                difference of{" "}
-                {formatRand(
-                  Math.max(0, (booking.billing?.amountPaidCents ?? 0) - amountDueCents)
-                )}
-                .
+                The final price is {formatRand(amountDueCents)}. We&apos;ll refund{" "}
+                {formatRand(refundDueCents)}, which is still held above that price.
               </p>
             </div>
           ) : null}

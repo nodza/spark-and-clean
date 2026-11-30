@@ -6,13 +6,14 @@ import { Booking } from "@/models/Booking";
 import { Coupon } from "@/models/Coupon";
 import {
   derivePaymentStatus,
-  sumSucceededPaidCents,
+  settlementForBooking,
 } from "@/lib/payments/ledger";
 import {
   estimateQuoteMidpointCents,
   type CouponDiscount,
 } from "@/lib/promotion/applyCoupon";
 import { confirmBookingQuote } from "@/lib/promotion/confirmCoupon";
+import { storedCollectionFeeRand } from "@/lib/collectionFee";
 import { selectedAddOnKinds } from "@/lib/techUi";
 import type { MeasuredQuote, PaymentStatus } from "@/types/booking";
 
@@ -33,6 +34,7 @@ const PRICE_KEYS = new Set([
   "promotion",
   "measuredQuote",
   "refundRequired",
+  "refundDueCents",
   "couponCode",
   "amountDueCents",
 ]);
@@ -90,8 +92,12 @@ export function priceAfterMeasurement(input: {
   lengthM: number;
   coupon: MeasurementCoupon | null;
   amountPaidCents: number;
+  /** Cash still held after refunds. Defaults to amountPaidCents. */
+  netPaidCents?: number;
   measuredAt: string;
   currency?: string;
+  /** Saved collection fee. Omit it for an older booking so measurement does not add one. */
+  collectionFeeRand?: number | null;
 }): { ok: true; write: MeasurementWrite } | { ok: false; error: string } {
   if (!hasRugDimensions(input.widthM, input.lengthM)) {
     return { ok: false, error: "Enter both width and length in metres." };
@@ -110,23 +116,32 @@ export function priceAfterMeasurement(input: {
     return { ok: false, error: quote.error };
   }
 
-  const amountDueCents = quote.promotion
+  const collectionFeeRand = storedCollectionFeeRand(input.collectionFeeRand);
+  const estimatedPriceMin = quote.estimatedPriceMin + collectionFeeRand;
+  const estimatedPriceMax = quote.estimatedPriceMax + collectionFeeRand;
+  const cleaningDueCents = quote.promotion
     ? quote.promotion.amountDueCents
     : estimateQuoteMidpointCents(quote.estimatedPriceMin, quote.estimatedPriceMax);
+  const amountDueCents = cleaningDueCents + collectionFeeRand * 100;
   const amountPaidCents = Math.max(0, Math.round(input.amountPaidCents));
+  const netPaidCents =
+    input.netPaidCents == null
+      ? amountPaidCents
+      : Math.max(0, Math.round(input.netPaidCents));
   const paymentStatus: PaymentStatus = derivePaymentStatus(
     amountPaidCents,
     amountDueCents
   );
-  const refundRequired = amountPaidCents > amountDueCents;
+  const refundDueCents = Math.max(0, netPaidCents - amountDueCents);
+  const refundRequired = refundDueCents > 0;
   const currency =
     typeof input.currency === "string" && input.currency.trim()
       ? input.currency.trim().toUpperCase()
       : LEDGER_CURRENCY;
 
   const measuredQuote: MeasuredQuote = {
-    estimatedPriceMin: quote.estimatedPriceMin,
-    estimatedPriceMax: quote.estimatedPriceMax,
+    estimatedPriceMin,
+    estimatedPriceMax,
     amountDueCents,
     discountCents: quote.promotion?.discountCents ?? 0,
     measuredAt: input.measuredAt,
@@ -138,6 +153,7 @@ export function priceAfterMeasurement(input: {
     "rug.areaSqM": quote.areaSqM,
     measuredQuote,
     refundRequired,
+    refundDueCents,
     paymentStatus,
     billing: {
       currency,
@@ -150,7 +166,7 @@ export function priceAfterMeasurement(input: {
     set["promotion.couponId"] = quote.promotion.couponId;
     set["promotion.code"] = quote.promotion.code;
     set["promotion.discountCents"] = quote.promotion.discountCents;
-    set["promotion.amountDueCents"] = quote.promotion.amountDueCents;
+    set["promotion.amountDueCents"] = quote.promotion.amountDueCents + collectionFeeRand * 100;
     set.couponCode = quote.promotion.code;
     return { ok: true, write: { set } };
   }
@@ -306,7 +322,9 @@ export async function commitMeasuredSize(input: {
       typeof rawPaid === "number" && Number.isFinite(rawPaid) && rawPaid >= 0
         ? Math.round(rawPaid)
         : 0;
-    const amountPaidCents = await sumSucceededPaidCents(bookingId);
+    const settlement = await settlementForBooking(bookingId);
+    const amountPaidCents = settlement.collectedCents;
+    const netPaidCents = settlement.netCents;
     const rugType =
       booking.rug && typeof booking.rug.type === "string" ? booking.rug.type : "";
     const currency =
@@ -321,8 +339,12 @@ export async function commitMeasuredSize(input: {
       lengthM: meters.lengthM,
       coupon: loaded.coupon,
       amountPaidCents,
+      netPaidCents,
       measuredAt,
       currency,
+      collectionFeeRand: storedCollectionFeeRand(
+        (booking as { collectionFeeRand?: unknown }).collectionFeeRand
+      ),
     });
     if (!priced.ok) return { ok: false, status: 400, error: priced.error };
 

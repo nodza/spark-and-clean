@@ -4,6 +4,7 @@ import {
   suburbOrCityCentroid,
   type LatLngTuple,
 } from "@/lib/jobMapCoords";
+import { placeRegion } from "@/lib/serviceArea";
 import type { Booking, BookingStatus } from "@/types/booking";
 
 /** A pickup joins a zone only when it is this close to that zone's first stop. */
@@ -40,6 +41,7 @@ export type PickupZoneBooking = Pick<
   | "status"
   | "collectionDate"
   | "collectionSlot"
+  | "handoverIn"
 >;
 
 export type PickupZone = {
@@ -156,14 +158,13 @@ export function serviceMetro(
   booking: Pick<PickupZoneBooking, "suburb" | "city" | "coordinates">
 ): ServiceMetro {
   const city = booking.city.trim();
-  if (/johannesburg|sandton|jhb/i.test(city)) return "Johannesburg";
-  if (/cape town/i.test(city)) return "Cape Town";
+  const suburb = booking.suburb.trim();
+  const named = placeRegion(city) ?? placeRegion(suburb);
+  if (named === "gauteng") return "Johannesburg";
+  if (named === "cape-town") return "Cape Town";
 
-  if (
-    /sandton|rosebank|fourways|randburg|bryanston|midrand/i.test(booking.suburb)
-  ) {
-    return "Johannesburg";
-  }
+  if (/gauteng|johannesburg|sandton|jhb/i.test(city)) return "Johannesburg";
+  if (/cape town/i.test(city)) return "Cape Town";
 
   const [lat] = pickupPosition(booking);
   return lat > JOHANNESBURG_LATITUDE_SPLIT ? "Johannesburg" : "Cape Town";
@@ -195,6 +196,7 @@ function meanLatLng(points: LatLngTuple[]): LatLngTuple {
 function inScope(booking: PickupZoneBooking, scope: PickupZoneScope): boolean {
   return (
     ZONE_STATUSES.has(booking.status) &&
+    booking.handoverIn !== "dropoff" &&
     booking.collectionSlot === scope.slot &&
     isBookingOnJohannesburgDay(booking.collectionDate, scope.collectionDate)
   );
