@@ -18,7 +18,11 @@ import {
 import { isClientRole, isFullAccount } from "@/types/user";
 import { PASSWORD_CHANGE_REQUIRED_MESSAGE } from "@/lib/accessControl";
 import type { BookingStatus } from "@/types/booking";
-import { hasRugTagCode, technicianFieldUpdate } from "@/lib/fieldStatus";
+import {
+  hasRugTagCode,
+  isVanCollectStatus,
+  technicianFieldUpdate,
+} from "@/lib/fieldStatus";
 import {
   MAX_RUG_COLOR_LEN,
   MAX_RUG_SPECIAL_NOTES_LEN,
@@ -272,7 +276,7 @@ export async function PATCH(request: Request, { params }: Params) {
       if (!technicianOwnsJob(existingClient, session.driverProfileId)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
-      if (wantsPickupDetails && existingClient.status !== "SCHEDULED") {
+      if (wantsPickupDetails && !isVanCollectStatus(existingClient.status)) {
         return NextResponse.json(
           { error: "Rug details can only be updated before collection." },
           { status: 409 }

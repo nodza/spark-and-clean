@@ -75,10 +75,17 @@ export function Step5Review({ data, termsAccepted, onTermsAcceptedChange }: Step
             {hasSize ? `${data.rug!.widthM}m × ${data.rug!.lengthM}m` : "Pending (Measured by Driver on Pickup)"}
           </Detail>
           <Detail label="Colour">{data.rug?.color?.trim() || "Not provided"}</Detail>
-          <Detail label="Special notes">{data.rug?.specialNotes?.trim() || "None"}</Detail>
           <Detail label="Label Photo">{data.rug?.labelPhotos?.length ? "Provided" : "None provided"}</Detail>
           <Detail label="Cleaning Photos">{data.rug?.photos?.length ? `${data.rug.photos.length} provided` : "None provided"}</Detail>
         </dl>
+        <div className="mt-4 border-t pt-4">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Special notes
+          </p>
+          <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] font-medium leading-snug text-foreground">
+            {data.rug?.specialNotes?.trim() || "None"}
+          </p>
+        </div>
       </section>
 
       <section className="rounded-xl border bg-card p-4 shadow-sm">

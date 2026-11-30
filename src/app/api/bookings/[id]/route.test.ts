@@ -400,6 +400,32 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
     );
   });
 
+  it("lets the assigned technician update rug details on a booked job", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "BOOKED" }))
+    );
+
+    const res = await patch({ rugColor: "Blue", specialNotes: "Loose fringe" });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: {
+          "rug.color": "Blue",
+          "rug.specialNotes": "Loose fringe",
+        },
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
   it("rejects pickup rug detail edits after collection", async () => {
     mocks.getSession.mockResolvedValue({
       id: "tech-1",

@@ -496,7 +496,8 @@ function JobContent({
   const canDeliver =
     isVanDeliverStatus(booking.status) || pendingStatus === "DELIVERED";
   const hasTagCode = hasRugTagCode(booking.rug.tagCode);
-  const canEditPickupDetails = booking.status === "SCHEDULED" && canCollect;
+  const canEditPickupDetails =
+    isVanCollectStatus(booking.status) && pendingStatus !== "COLLECTED";
 
   async function submitPickupDetails() {
     if (busy) return;

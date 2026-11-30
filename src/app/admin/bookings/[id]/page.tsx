@@ -809,7 +809,7 @@ export default function AdminBookingDetail() {
                   <div className="text-card-title" style={{ color: "#000b49" }}>
                     Job details
                   </div>
-                  <div className="mt-[16px] grid grid-cols-1 gap-[14px] sm:grid-cols-2">
+                  <div className="mt-[16px] grid grid-cols-1 items-start gap-[14px] sm:grid-cols-2">
                     <div>
                       <JobDetailLabel icon={Layers}>Rug type</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
@@ -852,9 +852,9 @@ export default function AdminBookingDetail() {
                         {rugDimensionLabel(booking.rug)}
                       </p>
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="min-w-0">
                       <JobDetailLabel icon={Sparkles}>Client special notes</JobDetailLabel>
-                      <p className="text-body mt-[4px] whitespace-pre-wrap" style={{ color: "#32373c" }}>
+                      <p className="text-body mt-[4px] whitespace-pre-wrap break-words" style={{ color: "#32373c" }}>
                         {booking.rug.specialNotes?.trim() || "None"}
                       </p>
                     </div>
