@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Booking } from "@/types/booking";
 import { bookingAddOnLabels, OPS_ADD_ON_COPY } from "@/lib/techUi";
+import { RugConditionNotices } from "@/components/booking/RugConditionNotices";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { MapPin, Ruler, Tag, WalletCards } from "lucide-react";
+import { Info, MapPin, Ruler, Tag, WalletCards } from "lucide-react";
 import { formatBookingCollection } from "@/lib/localCalendarDate";
 import {
   branchForBooking,
@@ -11,6 +12,24 @@ import {
   isOfficeDropoff,
 } from "@/lib/handover";
 import { collectionFeeSummary, quoteCollectionFee } from "@/lib/collectionFee";
+
+/** Set this to the Terms of Service route when that page exists. */
+const TERMS_OF_SERVICE_HREF = "";
+
+function TermsOfServiceLink() {
+  return (
+    <a
+      href={TERMS_OF_SERVICE_HREF || "#terms-of-service"}
+      className="inline rounded-sm font-semibold text-[#0a7a63] underline decoration-[#0a7a63]/40 underline-offset-2 hover:text-navy hover:decoration-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!TERMS_OF_SERVICE_HREF) event.preventDefault();
+      }}
+    >
+      Terms of Service
+    </a>
+  );
+}
 
 interface StepProps {
   data: Partial<Booking>;
@@ -177,12 +196,28 @@ export function Step5Review({ data, termsAccepted, onTermsAcceptedChange }: Step
         <p className="mt-1 text-xs text-muted-foreground">Final pricing is confirmed after driver verification.</p>
       </section>
 
-      <div className="flex items-start gap-3 rounded-lg border p-4">
-        <Checkbox id="terms-accepted" checked={termsAccepted} onCheckedChange={(checked) => onTermsAcceptedChange(checked === true)} />
-        <Label htmlFor="terms-accepted" className="cursor-pointer text-sm font-normal leading-relaxed">
-          I agree to the terms of service and understand pricing is an estimate subject to driver verification.
-        </Label>
-      </div>
+      <section className="rounded-xl border border-[#f0dc94] bg-[#fff8e1] p-4 shadow-sm">
+        <h3 className="flex items-center gap-2 border-b border-[#e6d39a] pb-3 text-base font-semibold text-[#32373c]">
+          <Info className="h-4 w-4 text-[#8a6b00]" aria-hidden="true" /> Rug condition
+        </h3>
+        <RugConditionNotices id="rug-condition-notices" className="pt-4" />
+        <div className="mt-4 flex items-start gap-3 border-t border-[#e6d39a] pt-4">
+          <Checkbox
+            id="terms-accepted"
+            checked={termsAccepted}
+            onCheckedChange={(checked) => onTermsAcceptedChange(checked === true)}
+            aria-describedby="rug-condition-notices"
+            className="mt-0.5 size-5 border-[#c4a35a] bg-white"
+          />
+          <Label
+            htmlFor="terms-accepted"
+            className="inline cursor-pointer py-0.5 text-sm font-normal leading-relaxed text-[#32373c]"
+          >
+            I agree to the <TermsOfServiceLink /> and understand pricing is an
+            estimate subject to driver verification.
+          </Label>
+        </div>
+      </section>
     </div>
   );
 }
