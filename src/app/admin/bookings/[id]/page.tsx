@@ -15,6 +15,7 @@ import {
   Ticket,
   type LucideIcon,
 } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useBookingLiveTracking } from "@/hooks/useBookingLiveTracking";
 import { BOOKING_STATUSES, isPaymentStatus } from "@/lib/bookingPatchFields";
@@ -25,6 +26,12 @@ import {
   effectiveDeliveryDriverId,
   hasDeliverySchedule,
 } from "@/lib/deliverySchedule";
+import {
+  branchForBooking,
+  branchLabel,
+  isOfficeCollect,
+  isOfficeDropoff,
+} from "@/lib/handover";
 import {
   bookingCalendarDate,
   formatBookingCollection,
@@ -81,7 +88,7 @@ import {
   resolveJobVehicles,
 } from "@/lib/vehicle";
 import { formatQuoteRange, formatRandCents } from "@/lib/priceFormat";
-import { amountDueCentsForBooking } from "@/lib/payments/deposit";
+import { amountDueCentsForBooking, refundOverageCents } from "@/lib/payments/deposit";
 import type { WorkshopActivityEntry } from "@/types/workshop";
 
 const STATUS_OPTIONS = BOOKING_STATUSES;
@@ -140,6 +147,25 @@ function JobDetailLabel({
 
 function addOnLabels(booking: Booking): string[] {
   return bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY);
+}
+
+function CollectionFeeNote({ booking }: { booking: Booking }) {
+  const fee = booking.collectionFeeRand;
+  if (typeof fee !== "number" || fee <= 0) return null;
+  const km =
+    typeof booking.collectionDistanceKm === "number"
+      ? booking.collectionDistanceKm.toFixed(1)
+      : null;
+  const trips = booking.collectionTrips;
+  const detail =
+    km && (trips === 1 || trips === 2)
+      ? ` · ${km} km × ${trips === 1 ? "1 trip" : `${trips} trips`}`
+      : "";
+  return (
+    <p className="text-meta mt-[4px]" style={{ color: "#6b7280" }}>
+      Includes a R{fee} collection fee{detail}
+    </p>
+  );
 }
 
 function RugPhotoCard({
@@ -273,6 +299,10 @@ function AssignedDriverSummary({
 export default function AdminBookingDetail() {
   const params = useParams();
   const id = String(params.id ?? "");
+  const { user, ready: authReady } = useAuth();
+  const canRefund =
+    authReady && user?.role === "admin" && user.adminTier === "full";
+  const [receiptNonce, setReceiptNonce] = useState(0);
   const {
     bookings,
     fetchBookingById,
@@ -755,6 +785,7 @@ export default function AdminBookingDetail() {
                         booking.measuredQuote.estimatedPriceMax
                       )}
                     </p>
+                    <CollectionFeeNote booking={booking} />
                   </>
                 ) : (
                   <>
@@ -770,6 +801,7 @@ export default function AdminBookingDetail() {
                     <p className="text-meta" style={{ color: "#9aa0a6" }}>
                       Estimated total
                     </p>
+                    <CollectionFeeNote booking={booking} />
                   </>
                 )}
               </div>
@@ -784,25 +816,23 @@ export default function AdminBookingDetail() {
                   Refund needed
                 </p>
                 <p className="text-body mt-[6px]" style={{ color: "#7a2424" }}>
-                  {formatRandCents(booking.billing?.amountPaidCents ?? 0)} has been
-                  paid and the final amount due is{" "}
-                  {formatRandCents(amountDueCentsForBooking(booking))}. Refund the
-                  difference of{" "}
-                  {formatRandCents(
-                    Math.max(
-                      0,
-                      (booking.billing?.amountPaidCents ?? 0) -
-                        amountDueCentsForBooking(booking)
-                    )
-                  )}
-                  .
+                  The final amount due is{" "}
+                  {formatRandCents(amountDueCentsForBooking(booking))}. Refund{" "}
+                  {formatRandCents(refundOverageCents(booking))}, which is still held
+                  above that price.
                 </p>
               </div>
             ) : null}
 
             <BookingReceipts
               bookingId={booking.id}
-              refreshKey={booking.paymentStatus}
+              canRefund={canRefund}
+              suggestedCents={refundOverageCents(booking)}
+              refreshKey={`${booking.paymentStatus}:${booking.billing?.amountPaidCents ?? 0}:${receiptNonce}`}
+              onRefunded={() => {
+                setReceiptNonce((current) => current + 1);
+                void fetchBookingById(booking.id);
+              }}
             />
 
             <div className="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(320px,24rem)]">
@@ -811,11 +841,17 @@ export default function AdminBookingDetail() {
                   <div className="text-card-title" style={{ color: "#000b49" }}>
                     Job details
                   </div>
-                  <div className="mt-[16px] grid grid-cols-1 gap-[14px] sm:grid-cols-2">
+                  <div className="mt-[16px] grid grid-cols-1 items-start gap-[14px] sm:grid-cols-2">
                     <div>
                       <JobDetailLabel icon={Layers}>Rug type</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
                         {booking.rug.type}
+                      </p>
+                    </div>
+                    <div>
+                      <JobDetailLabel icon={Sparkles}>Rug colour</JobDetailLabel>
+                      <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
+                        {booking.rug.color?.trim() || "Not provided"}
                       </p>
                     </div>
                     <div>
@@ -850,6 +886,12 @@ export default function AdminBookingDetail() {
                         {rugDimensionLabel(booking.rug)}
                       </p>
                     </div>
+                    <div className="min-w-0">
+                      <JobDetailLabel icon={Sparkles}>Client special notes</JobDetailLabel>
+                      <p className="text-body mt-[4px] whitespace-pre-wrap break-words" style={{ color: "#32373c" }}>
+                        {booking.rug.specialNotes?.trim() || "None"}
+                      </p>
+                    </div>
                     <div>
                       <JobDetailLabel icon={CalendarDays}>Collection date</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
@@ -857,14 +899,39 @@ export default function AdminBookingDetail() {
                       </p>
                     </div>
                     <div>
-                      <JobDetailLabel icon={Clock}>Time slot</JobDetailLabel>
+                      <JobDetailLabel icon={Clock}>
+                        {isOfficeDropoff(booking) ? "Arrival" : "Time slot"}
+                      </JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {booking.collectionSlot}
+                        {isOfficeDropoff(booking)
+                          ? `Drop-off at ${branchLabel(booking)}`
+                          : booking.collectionSlot || "—"}
                       </p>
                     </div>
                   </div>
+                  {isOfficeDropoff(booking) || isOfficeCollect(booking) ? (
+                    <div className="mt-[16px]">
+                      <JobDetailLabel icon={MapPin}>Branch</JobDetailLabel>
+                      <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
+                        {branchLabel(booking)}
+                      </p>
+                      <p className="text-meta mt-[2px]" style={{ color: "#9aa0a6" }}>
+                        {branchForBooking(booking)?.address}
+                        {isOfficeCollect(booking)
+                          ? " · Client collects the rug here"
+                          : ""}
+                        {isOfficeDropoff(booking)
+                          ? " · Client drops the rug here"
+                          : ""}
+                      </p>
+                    </div>
+                  ) : null}
                   <div className="mt-[16px]">
-                    <JobDetailLabel icon={MapPin}>Address</JobDetailLabel>
+                    <JobDetailLabel icon={MapPin}>
+                      {isOfficeDropoff(booking) && !isOfficeCollect(booking)
+                        ? "Delivery address"
+                        : "Address"}
+                    </JobDetailLabel>
                     <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
                       {booking.addressLine1}
                     </p>
@@ -1233,7 +1300,22 @@ export default function AdminBookingDetail() {
                   ) : null}
                 </div>
 
-                {booking.status === "READY" ||
+                {isOfficeCollect(booking) ? (
+                  <div className="ds-card">
+                    <div className="text-card-title" style={{ color: "#000b49" }}>
+                      Office collect
+                    </div>
+                    <p className="text-meta mt-[6px]" style={{ color: "#9aa0a6" }}>
+                      No delivery driver. The client fetches the rug from the branch.
+                    </p>
+                    <p className="text-body mt-[12px]" style={{ color: "#32373c" }}>
+                      {branchLabel(booking)}
+                    </p>
+                    <p className="text-meta mt-[2px]" style={{ color: "#9aa0a6" }}>
+                      {branchForBooking(booking)?.address}
+                    </p>
+                  </div>
+                ) : booking.status === "READY" ||
                 booking.status === "DELIVERED" ||
                 hasDeliverySchedule(booking) ? (
                   <div className="ds-card">

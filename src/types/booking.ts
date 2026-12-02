@@ -61,6 +61,8 @@ export interface Customer {
 
 export interface RugDetails {
   type: string; // Persian, Kilim, etc.
+  color?: string;
+  specialNotes?: string;
   widthM: number | null;
   lengthM: number | null;
   areaSqM: number;
@@ -117,7 +119,30 @@ export interface Booking {
   coordinates?: Coordinates;
   /** Calendar day `yyyy-MM-dd` (legacy rows may still store ISO timestamps). */
   collectionDate: string;
-  collectionSlot: "MORNING" | "AFTERNOON";
+  /**
+   * Driver collection window. Omitted for an office drop-off.
+   * Older rows always have this.
+   */
+  collectionSlot?: "MORNING" | "AFTERNOON";
+  /**
+   * How the rug reaches the branch. Omitted on older rows, which means collection.
+   */
+  handoverIn?: "collection" | "dropoff";
+  /**
+   * How the rug goes home. Omitted on older rows, which means delivery.
+   */
+  handoverOut?: "delivery" | "collect";
+  /** Gauteng (Kya Sand) or Cape Town (Maitland) when either leg is at the branch. */
+  branchKey?: "gauteng" | "cape-town";
+  /**
+   * One-way kilometres used for the collection fee. Absent on older bookings.
+   * Zero when both legs are at the branch.
+   */
+  collectionDistanceKm?: number;
+  /** Driver trips charged for the collection fee. 0, 1, or 2. Absent on older bookings. */
+  collectionTrips?: number;
+  /** Collection fee in whole rands. Absent on older bookings, which stay at the saved price. */
+  collectionFeeRand?: number;
   /**
    * Return window once the rug is READY. Optional until ops schedules delivery.
    * Calendar day `yyyy-MM-dd`.
@@ -151,10 +176,13 @@ export interface Booking {
    */
   measuredQuote?: MeasuredQuote;
   /**
-   * Succeeded payments are higher than the amount due after a measurement.
-   * Ops still need to refund the difference.
+   * Cash still held is higher than the amount due after a measurement.
+   * Ops still need to refund the difference. A refund of the invoice itself
+   * does not set this.
    */
   refundRequired?: boolean;
+  /** Cents still held above the amount due. */
+  refundDueCents?: number;
   /** Kept for older screens. The charged discount is booking.promotion. */
   couponCode?: string;
   /** Ledger snapshot — optional until first succeeded transfer is recorded */

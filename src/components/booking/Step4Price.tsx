@@ -18,6 +18,12 @@ import {
   requestCouponPreview,
   type CouponPreviewQuote,
 } from "@/lib/promotion/requestCouponPreview";
+import {
+  COLLECTION_FEE_PER_KM_RAND,
+  quoteCollectionFee,
+  type CollectionFee,
+} from "@/lib/collectionFee";
+import { isDriverCollection, type HandoverFields } from "@/lib/handover";
 
 export type RugPriceLine = {
   id: string;
@@ -56,6 +62,40 @@ type AddOnRowProps = {
   pressed: boolean;
   onToggle: () => void;
 };
+
+function driverFeeCopy(
+  fee: CollectionFee,
+  handover: HandoverFields
+): { title: string; detail: string } {
+  if (fee.trips === 0 || fee.feeRand <= 0) {
+    return {
+      title: "No driver fee",
+      detail:
+        "You drop the rug off at the branch and collect it from there when it is ready.",
+    };
+  }
+
+  const km = fee.distanceKm.toFixed(1);
+  const rate = `R${COLLECTION_FEE_PER_KM_RAND} per km`;
+  if (fee.trips >= 2) {
+    return {
+      title: `Collection and delivery · R${fee.feeRand}`,
+      detail: `We collect the rug and deliver it back. ${km} km from ${fee.branchArea} × ${rate} × 2 trips = R${fee.feeRand}.`,
+    };
+  }
+
+  if (isDriverCollection(handover)) {
+    return {
+      title: `Collection · R${fee.feeRand}`,
+      detail: `We collect the rug, and you collect it from the branch when it is ready. ${km} km from ${fee.branchArea} × ${rate} = R${fee.feeRand}.`,
+    };
+  }
+
+  return {
+    title: `Delivery · R${fee.feeRand}`,
+    detail: `You drop the rug off at the branch, and we deliver it back. ${km} km from ${fee.branchArea} × ${rate} = R${fee.feeRand}.`,
+  };
+}
 
 function AddOnRow({ id, label, priceLabel, pressed, onToggle }: AddOnRowProps) {
   return (
@@ -113,6 +153,31 @@ export function Step4Price({ data, update, bookingQuote }: StepProps) {
   /** Base totals (before discount) already quoted for the applied code. */
   const quotedKey = useRef("");
   const applySeq = useRef(0);
+
+  const collectionFee = quoteCollectionFee({
+    handoverIn: data.handoverIn,
+    handoverOut: data.handoverOut,
+    branchKey: data.branchKey,
+    suburb: data.suburb,
+    city: data.city,
+    coordinates: data.coordinates,
+  });
+  const cleaningMin =
+    data.couponCode && typeof data.estimatedPriceMin === "number"
+      ? data.estimatedPriceMin
+      : estimate.totalMin;
+  const cleaningMax =
+    data.couponCode && typeof data.estimatedPriceMax === "number"
+      ? data.estimatedPriceMax
+      : estimate.totalMax;
+  const totalMin = cleaningMin + collectionFee.feeRand;
+  const totalMax = cleaningMax + collectionFee.feeRand;
+  const feeCopy = driverFeeCopy(collectionFee, data);
+  const couponNote = data.couponCode
+    ? collectionFee.feeRand > 0
+      ? " Your coupon applies to the cleaning price. The driver fee is added after that."
+      : " Your coupon applies to this total."
+    : "";
 
   const odourDisplay = dimensionsSkipped
     ? `+R${ODOUR_RATE}/m²`
@@ -333,6 +398,23 @@ export function Step4Price({ data, update, bookingQuote }: StepProps) {
             Added — price confirmed after the driver measures on pickup.
           </p>
         ) : null}
+      </div>
+
+      <div className="mb-[22px] rounded-[10px] bg-[#f7f8fa] px-3 py-2.5">
+        <p className="text-[13px] font-semibold text-navy">{feeCopy.title}</p>
+        <p className="mt-1 text-[12px] leading-relaxed text-[#6b7280]">
+          {feeCopy.detail}
+        </p>
+        {dimensionsSkipped ? (
+          <p className="mt-1 text-[12px] leading-relaxed text-[#6b7280]">
+            The cleaning price is confirmed after the rug is measured.
+          </p>
+        ) : (
+          <p className="mt-1 text-[12px] leading-relaxed text-[#6b7280]">
+            Booking total R{totalMin}
+            {totalMax > totalMin ? ` – R${totalMax}` : ""}.{couponNote}
+          </p>
+        )}
       </div>
 
       <div className="mb-2 text-[14px] font-bold text-navy">Coupon code</div>

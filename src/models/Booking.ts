@@ -5,6 +5,10 @@ import {
 } from "@/lib/bookingPatchFields";
 import { MAX_NOTE_LEN } from "@/lib/internalNotes";
 import { MAX_FIELD_MESSAGE_LEN } from "@/lib/fieldMessages";
+import {
+  MAX_RUG_COLOR_LEN,
+  MAX_RUG_SPECIAL_NOTES_LEN,
+} from "@/lib/bookingFieldLimits";
 
 const CustomerSchema = new Schema(
   {
@@ -19,6 +23,12 @@ const CustomerSchema = new Schema(
 const RugSchema = new Schema(
   {
     type: { type: String, required: true, trim: true },
+    color: { type: String, trim: true, maxlength: MAX_RUG_COLOR_LEN },
+    specialNotes: {
+      type: String,
+      trim: true,
+      maxlength: MAX_RUG_SPECIAL_NOTES_LEN,
+    },
     widthM: { type: Number, default: null },
     lengthM: { type: Number, default: null },
     areaSqM: { type: Number, required: true },
@@ -168,11 +178,37 @@ const BookingSchema = new Schema(
     postalCode: { type: String, trim: true, maxlength: 12 },
     coordinates: { type: CoordinatesSchema },
     collectionDate: { type: String, required: true },
+    /**
+     * Driver collection window. Absent when the client drops the rug at a branch.
+     * Older bookings always have a slot.
+     */
     collectionSlot: {
       type: String,
       enum: ["MORNING", "AFTERNOON"],
-      required: true,
     },
+    /** Absent means a driver collects. `dropoff` is office drop-off. */
+    handoverIn: {
+      type: String,
+      enum: ["collection", "dropoff"],
+      default: "collection",
+    },
+    /** Absent means a driver delivers. `collect` is office collect. */
+    handoverOut: {
+      type: String,
+      enum: ["delivery", "collect"],
+      default: "delivery",
+    },
+    /** `gauteng` (Kya Sand) or `cape-town` (Maitland) when a leg is at the branch. */
+    branchKey: {
+      type: String,
+      enum: ["gauteng", "cape-town"],
+    },
+    /** One-way kilometres for the collection fee. Absent on older bookings. */
+    collectionDistanceKm: { type: Number, min: 0 },
+    /** Driver trips charged. Absent on older bookings. */
+    collectionTrips: { type: Number, min: 0, max: 2 },
+    /** Collection fee in whole rands. Absent on older bookings. */
+    collectionFeeRand: { type: Number, min: 0 },
     /** Return day once READY — optional until ops schedules delivery. */
     deliveryDate: { type: String, trim: true },
     deliverySlot: {
@@ -189,8 +225,10 @@ const BookingSchema = new Schema(
     estimatedPriceMin: { type: Number, required: true },
     estimatedPriceMax: { type: Number, required: true },
     measuredQuote: { type: MeasuredQuoteSchema },
-    /** Paid cents are above the measured amount due — ops refund the difference. */
+    /** Cash still held is above the amount due — ops refund the difference. */
     refundRequired: { type: Boolean, default: false },
+    /** Cents still held above the amount due. Zero when nothing is owed back. */
+    refundDueCents: { type: Number, min: 0, default: 0 },
     couponCode: { type: String, trim: true },
     billing: { type: BillingSchema },
     promotion: { type: PromotionSchema },

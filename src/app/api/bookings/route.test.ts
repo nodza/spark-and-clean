@@ -30,6 +30,10 @@ vi.mock("@/lib/email/bookingNotifications", () => ({
   notifyBookingConfirmed: vi.fn(async () => undefined),
 }));
 
+vi.mock("@/lib/email/staffNotifications", () => ({
+  notifyAdminTeamNewBooking: vi.fn(async () => undefined),
+}));
+
 vi.mock("@/models/Booking", () => ({
   Booking: {
     findOne: (...args: unknown[]) => bookingFindOne(...args),
@@ -144,18 +148,21 @@ describe("POST /api/bookings confirm coupon", () => {
       estimate.totalMax
     );
     const payload = writtenPayload();
+    const collectionFeeRand = payload.collectionFeeRand;
+    expect(payload.collectionTrips).toBe(2);
+    expect(collectionFeeRand).toEqual(expect.any(Number));
+    expect(Number(collectionFeeRand)).toBeGreaterThan(0);
     expect(payload.promotion).toEqual({
       couponId: "coupon-1",
       code: "SPARK10",
       discountCents: applied.discountCents,
-      amountDueCents: estimateQuoteMidpointCents(
-        applied.estimateMin,
-        applied.estimateMax
-      ),
+      amountDueCents:
+        estimateQuoteMidpointCents(applied.estimateMin, applied.estimateMax) +
+        Number(collectionFeeRand) * 100,
     });
     expect(payload.couponCode).toBe("SPARK10");
-    expect(payload.estimatedPriceMin).toBe(applied.estimateMin);
-    expect(payload.estimatedPriceMax).toBe(applied.estimateMax);
+    expect(payload.estimatedPriceMin).toBe(applied.estimateMin + Number(collectionFeeRand));
+    expect(payload.estimatedPriceMax).toBe(applied.estimateMax + Number(collectionFeeRand));
     const lines = payload.rugs as { estimatedPriceMin: number; estimatedPriceMax: number }[];
     expect(lines[0].estimatedPriceMin).toBe(estimate.totalMin);
     expect(lines[0].estimatedPriceMax).toBe(estimate.totalMax);
@@ -178,10 +185,13 @@ describe("POST /api/bookings confirm coupon", () => {
       addOns: { odourRemoval: false, stainProtection: true },
     });
     const payload = writtenPayload();
+    const collectionFeeRand = Number(payload.collectionFeeRand);
     expect(payload.promotion).toBeUndefined();
     expect(payload.couponCode).toBeUndefined();
-    expect(payload.estimatedPriceMin).toBe(estimate.totalMin);
-    expect(payload.estimatedPriceMax).toBe(estimate.totalMax);
+    expect(payload.collectionTrips).toBe(2);
+    expect(collectionFeeRand).toBeGreaterThan(0);
+    expect(payload.estimatedPriceMin).toBe(estimate.totalMin + collectionFeeRand);
+    expect(payload.estimatedPriceMax).toBe(estimate.totalMax + collectionFeeRand);
     expect(payload.paymentStatus).toBe("UNPAID");
     expect(payload.estimatedPriceMin).not.toBe(1);
     const rugs = payload.rugs as {
@@ -251,9 +261,54 @@ describe("POST /api/bookings confirm coupon", () => {
     expect(rugs[0].estimatedPriceMin).toBe(persian.totalMin);
     expect(rugs[1].estimatedPriceMin).toBe(kilim.totalMin);
     expect(rugs[0].estimatedPriceMin).not.toBe(1);
-    expect(payload.estimatedPriceMin).toBe(persian.totalMin + kilim.totalMin);
+    const collectionFeeRand = Number(payload.collectionFeeRand);
+    expect(payload.estimatedPriceMin).toBe(persian.totalMin + kilim.totalMin + collectionFeeRand);
     expect(payload.rug).toMatchObject({ type: "Persian", areaSqM: 6 });
     expect(payload.addOns).toMatchObject({ odourRemoval: false, stainProtection: false });
+  });
+
+  it("persists the client's rug color and special notes", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      post({
+        rug: {
+          type: "Persian",
+          color: "Blue and cream",
+          specialNotes: "Loose fringe near one corner",
+          widthM: 2,
+          lengthM: 3,
+          areaSqM: 999,
+          photos: [],
+        },
+      })
+    );
+
+    expect(res.status).toBe(200);
+    expect(writtenPayload().rug).toMatchObject({
+      color: "Blue and cream",
+      specialNotes: "Loose fringe near one corner",
+      areaSqM: 6,
+    });
+  });
+
+  it("rejects oversized special notes during booking creation", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      post({
+        rug: {
+          type: "Persian",
+          color: "",
+          specialNotes: "x".repeat(1001),
+          widthM: 2,
+          lengthM: 3,
+          areaSqM: 6,
+          photos: [],
+        },
+      })
+    );
+
+    expect(res.status).toBe(400);
+    expect(bookingCreate).not.toHaveBeenCalled();
   });
 
   it("rejects create when the booking id already exists", async () => {
@@ -500,6 +555,31 @@ describe("POST /api/bookings confirm coupon", () => {
     expect(bookingCreate).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts office drop-off and collect without a customer address", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      post({
+        handoverIn: "dropoff",
+        handoverOut: "collect",
+        branchKey: "gauteng",
+        addressLine1: "",
+        suburb: "",
+        city: "",
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(writtenPayload()).toMatchObject({
+      handoverIn: "dropoff",
+      handoverOut: "collect",
+      branchKey: "gauteng",
+      city: "Gauteng",
+      suburb: "Kya Sand",
+    });
+    expect(writtenPayload().collectionSlot).toBeUndefined();
+    expect(writtenPayload().collectionFeeRand).toBe(0);
+    expect(writtenPayload().collectionTrips).toBe(0);
+  });
+
   it("sends a confirmation for a guest and for a signed-in client", async () => {
     const { notifyBookingConfirmed } = await import(
       "@/lib/email/bookingNotifications"
@@ -528,6 +608,33 @@ describe("POST /api/bookings confirm coupon", () => {
       userId: sarahId,
       customer: { email: "amina@example.com" },
     });
+  });
+
+  it("emails the admin team when a booking is created", async () => {
+    const { notifyAdminTeamNewBooking } = await import(
+      "@/lib/email/staffNotifications"
+    );
+    vi.mocked(notifyAdminTeamNewBooking).mockClear();
+    const { POST } = await import("./route");
+    const res = await POST(post());
+    expect(res.status).toBe(200);
+    expect(notifyAdminTeamNewBooking).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(notifyAdminTeamNewBooking).mock.calls[0]?.[0]).toMatchObject({
+      id: "SC-2026-0001",
+      customer: { name: "Amina", email: "amina@example.com" },
+    });
+  });
+
+  it("still creates the booking when the admin email throws", async () => {
+    const { notifyAdminTeamNewBooking } = await import(
+      "@/lib/email/staffNotifications"
+    );
+    vi.mocked(notifyAdminTeamNewBooking).mockRejectedValueOnce(new Error("smtp down"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { POST } = await import("./route");
+    const res = await POST(post());
+    expect(res.status).toBe(200);
+    errorSpy.mockRestore();
   });
 
   it("still creates the booking when the confirmation email throws", async () => {
