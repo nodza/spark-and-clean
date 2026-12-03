@@ -45,7 +45,7 @@ async function withOwnerNames(coupons: ClientCoupon[]): Promise<ClientCoupon[]> 
   ];
   if (ownerIds.length === 0) return coupons;
 
-  const users = await User.find({ _id: { $in: ownerIds } })
+  const users = await User.find({ _id: { $in: ownerIds } } as never)
     .select("name")
     .lean();
   const names = new Map(

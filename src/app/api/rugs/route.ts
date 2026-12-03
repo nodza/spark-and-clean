@@ -230,7 +230,7 @@ export async function POST(request: Request) {
       ],
     };
     const updated = await Booking.findOneAndUpdate(
-      updateFilter,
+      updateFilter as never,
       {
         $set: {
           "rug.tagCode": tagCode,
