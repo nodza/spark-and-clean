@@ -19,6 +19,7 @@
 
 # production
 /build
+/.local-private/
 
 # misc
 .DS_Store

@@ -179,6 +179,34 @@ describe("POST /api/bookings confirm coupon", () => {
     expect(paymentCreate).not.toHaveBeenCalled();
   });
 
+  it("does not accept a posted status or forged signature confirmations", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      post({
+        status: "DELIVERED",
+        collectionConfirmation: {
+          signatureKey:
+            "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png",
+          driverName: "Forged",
+          confirmedAt: new Date().toISOString(),
+        },
+        deliveryConfirmation: {
+          confirmed: true,
+          clientName: "Forged",
+          signatureKey:
+            "booking-signatures/2026/10/22222222-2222-4222-8222-222222222222.png",
+          confirmedAt: new Date().toISOString(),
+        },
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const payload = writtenPayload();
+    expect(payload.status).toBe("BOOKED");
+    expect(payload.collectionConfirmation).toBeUndefined();
+    expect(payload.deliveryConfirmation).toBeUndefined();
+  });
+
   it("persists the client's rug color and special notes", async () => {
     const { POST } = await import("./route");
     const res = await POST(

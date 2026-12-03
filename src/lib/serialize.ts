@@ -13,6 +13,8 @@ export function toClientBooking(doc: Record<string, unknown>): Booking {
     notes: _notes,
     fieldMessages: _fieldMessages,
     fieldThreadReadAt: _fieldThreadReadAt,
+    collectionConfirmation: _collectionConfirmation,
+    deliveryConfirmation: _deliveryConfirmation,
     ...rest
   } = doc;
   const booking = rest as unknown as Booking;

@@ -59,6 +59,9 @@ vi.mock("@/lib/s3RugPhotos", () => ({
       return [];
     }),
 }));
+vi.mock("@/lib/bookingSignatureAccess", () => ({
+    bookingSignaturesForSession: async (booking: unknown) => booking,
+}));
 
 import { GET, PATCH } from "./route";
 
@@ -108,6 +111,20 @@ function sarahBooking(overrides: Record<string, unknown> = {}) {
       email: "sarah@example.com",
     },
     rug: { type: "Persian", areaSqM: 6, tagCode: "SC-RUG-1" },
+    collectionConfirmation: {
+      signatureKey:
+        "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png",
+      driverName: "Mark",
+      confirmedAt: "2026-10-26T08:00:00.000Z",
+    },
+    deliveryConfirmation: {
+      confirmed: true,
+      clientName: "Sarah",
+      signatureKey:
+        "booking-signatures/2026/10/22222222-2222-4222-8222-222222222222.png",
+      confirmedAt: "2026-10-26T08:00:00.000Z",
+      comments: "",
+    },
     ...overrides,
   };
 }
@@ -216,6 +233,34 @@ describe("PATCH /api/bookings/[id] loyalty punch", () => {
     expect(update.$set).toEqual({ status: "COLLECTED" });
     expect(update.$set).not.toHaveProperty("measuredQuote");
     expect(update.$set).not.toHaveProperty("billing");
+  });
+
+  it("refuses collection status updates when no client signature is recorded", async () => {
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          collectionConfirmation: undefined,
+        })
+      )
+    );
+
+    const res = await patch({ status: "COLLECTED" });
+
+    expect(res.status).toBe(409);
+    expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refuses delivery status updates without the client's confirmation", async () => {
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ deliveryConfirmation: undefined }))
+    );
+
+    const res = await patch({ status: "DELIVERED" });
+
+    expect(res.status).toBe(409);
+    expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.punchOnce).not.toHaveBeenCalled();
   });
 
   it("lets a full admin mark a job collected without a rug tag", async () => {
@@ -615,5 +660,21 @@ describe("GET /api/bookings/[id] rug photos", () => {
     expect(payload.rug.color).toBe("Blue and cream");
     expect(payload.rug.specialNotes).toBe("Loose fringe");
     expect(payload).not.toHaveProperty("notes");
+  });
+
+  it("never exposes stored signature keys or links to a client", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: sarahId,
+      email: "sarah@example.com",
+      role: "client",
+    });
+
+    const payload = await (await get()).json();
+    const serialized = JSON.stringify(payload);
+
+    expect(serialized).not.toContain("booking-signatures/");
+    expect(serialized).not.toContain("signatureUrl");
+    expect(payload).not.toHaveProperty("collectionConfirmation");
+    expect(payload).not.toHaveProperty("deliveryConfirmation");
   });
 });

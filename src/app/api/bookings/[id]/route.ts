@@ -5,6 +5,8 @@ import { Driver } from "@/models/Driver";
 import { User } from "@/models/User";
 import { getSession } from "@/lib/session";
 import { toClientBooking } from "@/lib/serialize";
+import { bookingSignaturesForSession } from "@/lib/bookingSignatureAccess";
+import { isBookingSignatureKey } from "@/lib/bookingSignatures";
 import { statusAfterDriverAssign } from "@/lib/bookingAssignment";
 import {
   isBookingStatus,
@@ -26,8 +28,7 @@ import {
 import { commitMeasuredSize } from "@/lib/measuredPrice";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
-import { deliveryClientId, punchOnce } from "@/lib/promotion/loyalty";
-import { creditReferrerOnce } from "@/lib/referral";
+import { awardDeliveredBooking } from "@/lib/bookingDeliveryRewards";
 import {
   effectiveDeliveryDriverId,
   hasDeliverySchedule,
@@ -161,20 +162,25 @@ export async function GET(_request: Request, { params }: Params) {
       await withJobVehicles(booking, session),
       session
     );
-    const technician = await customerTechnician(withVehicles.assignedDriverId);
+    const withSignatures = await bookingSignaturesForSession(
+      withVehicles,
+      doc,
+      session
+    );
+    const technician = await customerTechnician(withSignatures.assignedDriverId);
     const sharedTechnician =
       technician?.phone &&
       !canShareTechnicianPhone(session, {
-        status: withVehicles.status,
-        userId: withVehicles.userId,
-        customer: withVehicles.customer,
+        status: withSignatures.status,
+        userId: withSignatures.userId,
+        customer: withSignatures.customer,
       })
         ? { name: technician.name }
         : technician;
     return NextResponse.json(
       sharedTechnician
-        ? { ...withVehicles, technician: sharedTechnician }
-        : withVehicles
+        ? { ...withSignatures, technician: sharedTechnician }
+        : withSignatures
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to fetch booking";
@@ -302,6 +308,62 @@ export async function PATCH(request: Request, { params }: Params) {
       | { widthM?: unknown; lengthM?: unknown; tagCode?: unknown }
       | null
       | undefined;
+    const collectionConfirmation = existing.collectionConfirmation as
+      | { signatureKey?: unknown; driverName?: unknown; confirmedAt?: unknown }
+      | null
+      | undefined;
+    const deliveryConfirmation = existing.deliveryConfirmation as
+      | {
+          confirmed?: unknown;
+          clientName?: unknown;
+          signatureKey?: unknown;
+          confirmedAt?: unknown;
+        }
+      | null
+      | undefined;
+    const collectionDriverName =
+      typeof collectionConfirmation?.driverName === "string"
+        ? collectionConfirmation.driverName.trim()
+        : "";
+    const collectionConfirmedAt =
+      typeof collectionConfirmation?.confirmedAt === "string"
+        ? collectionConfirmation.confirmedAt
+        : "";
+    const deliveryClientName =
+      typeof deliveryConfirmation?.clientName === "string"
+        ? deliveryConfirmation.clientName.trim()
+        : "";
+    const deliveryConfirmedAt =
+      typeof deliveryConfirmation?.confirmedAt === "string"
+        ? deliveryConfirmation.confirmedAt
+        : "";
+    if (
+      wantsStatus &&
+      body.status === "COLLECTED" &&
+      (!isBookingSignatureKey(collectionConfirmation?.signatureKey) ||
+        !collectionDriverName ||
+        !collectionConfirmedAt ||
+        Number.isNaN(Date.parse(collectionConfirmedAt)))
+    ) {
+      return NextResponse.json(
+        { error: "Record the client's collection signature before completing collection." },
+        { status: 409 }
+      );
+    }
+    if (
+      wantsStatus &&
+      body.status === "DELIVERED" &&
+      (deliveryConfirmation?.confirmed !== true ||
+        !isBookingSignatureKey(deliveryConfirmation.signatureKey) ||
+        !deliveryClientName ||
+        !deliveryConfirmedAt ||
+        Number.isNaN(Date.parse(deliveryConfirmedAt)))
+    ) {
+      return NextResponse.json(
+        { error: "Record the client's delivery confirmation before completing delivery." },
+        { status: 409 }
+      );
+    }
     if (
       session.role === "technician" &&
       wantsStatus &&
@@ -498,36 +560,19 @@ export async function PATCH(request: Request, { params }: Params) {
     }
 
     if ($set.status === "DELIVERED") {
-      const customer = existing.customer as { email?: unknown } | null | undefined;
-      const ownerId = await deliveryClientId({
+      await awardDeliveredBooking({
         id: String(existing.id),
         userId: existing.userId,
-        email: customer?.email,
+        customer: existing.customer as { email?: unknown } | null | undefined,
+        status: String(existing.status),
       });
-      const delivered = {
-        id: String(existing.id),
-        userId: ownerId ?? existing.userId,
-      };
-      try {
-        await punchOnce(delivered);
-      } catch (err) {
-        await Booking.updateOne(
-          { id: String(existing.id), status: "DELIVERED" },
-          { $set: { status: existing.status } }
-        );
-        throw err;
-      }
-      // The friend's punch already stands. A referral failure must not
-      // un-deliver the job or take that punch back.
-      try {
-        await creditReferrerOnce(delivered);
-      } catch (err) {
-        console.error("[api/bookings] referral credit", err);
-      }
     }
 
     const client = toClientBooking(doc as Record<string, unknown>);
-    return NextResponse.json(await withJobVehicles(client, session));
+    const withVehicles = await withJobVehicles(client, session);
+    return NextResponse.json(
+      await bookingSignaturesForSession(withVehicles, doc, session)
+    );
   } catch (err) {
     if (isHttpError(err)) {
       return NextResponse.json({ error: err.message }, { status: err.status });
