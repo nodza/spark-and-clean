@@ -219,6 +219,9 @@ export async function POST(request: Request) {
     delete rest.notes;
     delete rest.fieldMessages;
     delete rest.fieldThreadReadAt;
+    delete rest.status;
+    delete rest.collectionConfirmation;
+    delete rest.deliveryConfirmation;
     delete rest.couponHoldId;
     delete rest.promotion;
     delete rest.paymentStatus;
@@ -231,6 +234,7 @@ export async function POST(request: Request) {
       ...rest,
       id,
       createdAt: body.createdAt || new Date().toISOString(),
+      status: "BOOKED",
       paymentStatus: "UNPAID",
       estimatedPriceMin: quoted.estimatedPriceMin,
       estimatedPriceMax: quoted.estimatedPriceMax,

@@ -44,6 +44,20 @@ export interface BookingPromotion {
   loyaltyPunchedAt?: string;
 }
 
+export interface CollectionConfirmation {
+  driverName: string;
+  signedAt: string;
+  signatureUrl: string;
+}
+
+export interface DeliveryConfirmation {
+  confirmed: boolean;
+  clientName: string;
+  confirmedAt: string;
+  comments: string;
+  signatureUrl: string;
+}
+
 /** Ops-only — never sent on customer/public booking payloads */
 export interface InternalNote {
   id: string;
@@ -137,6 +151,9 @@ export interface Booking {
    * The original quote stays on estimatedPriceMin / estimatedPriceMax.
    */
   measuredQuote?: MeasuredQuote;
+  /** Admin-only evidence view. Private S3 keys are never sent to API clients. */
+  collectionConfirmation?: CollectionConfirmation;
+  deliveryConfirmation?: DeliveryConfirmation;
   /**
    * Cash still held is higher than the amount due after a measurement.
    * Ops still need to refund the difference. A refund of the invoice itself
