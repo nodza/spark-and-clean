@@ -12,7 +12,7 @@ type DeliveredBooking = {
 /** Apply the existing one-time loyalty/referral effects after a delivery. */
 export async function awardDeliveredBooking(
   booking: DeliveredBooking
-): Promise<void> {
+): Promise<{ clientUserId: string | null; loyaltyUserId: string | null }> {
   const ownerId = await deliveryClientId({
     id: booking.id,
     userId: booking.userId,
@@ -22,8 +22,9 @@ export async function awardDeliveredBooking(
     id: booking.id,
     userId: ownerId ?? booking.userId,
   };
+  let punched = false;
   try {
-    await punchOnce(delivered);
+    punched = await punchOnce(delivered);
   } catch (err) {
     await Booking.updateOne(
       { id: booking.id, status: "DELIVERED" },
@@ -36,4 +37,9 @@ export async function awardDeliveredBooking(
   } catch (err) {
     console.error("[booking-delivery] referral credit", err);
   }
+
+  return {
+    clientUserId: ownerId,
+    loyaltyUserId: punched ? ownerId : null,
+  };
 }

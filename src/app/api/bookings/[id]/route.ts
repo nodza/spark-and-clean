@@ -20,15 +20,23 @@ import {
 import { isClientRole, isFullAccount } from "@/types/user";
 import { PASSWORD_CHANGE_REQUIRED_MESSAGE } from "@/lib/accessControl";
 import type { BookingStatus } from "@/types/booking";
-import { hasRugTagCode, technicianFieldUpdate } from "@/lib/fieldStatus";
+import {
+  hasRugTagCode,
+  isVanCollectStatus,
+  technicianFieldUpdate,
+} from "@/lib/fieldStatus";
 import {
   MAX_RUG_COLOR_LEN,
   MAX_RUG_SPECIAL_NOTES_LEN,
 } from "@/lib/bookingFieldLimits";
 import { commitMeasuredSize } from "@/lib/measuredPrice";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
+import { healInvoiceSettlement } from "@/lib/payments/ledger";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
 import { awardDeliveredBooking } from "@/lib/bookingDeliveryRewards";
+import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
+import { isOfficeCollect } from "@/lib/handover";
+import { notifyDriverAssigned } from "@/lib/email/staffNotifications";
 import {
   effectiveDeliveryDriverId,
   hasDeliverySchedule,
@@ -125,6 +133,12 @@ export async function GET(_request: Request, { params }: Params) {
     const session = await getSession();
 
     await connectDB();
+    try {
+      await healInvoiceSettlement(id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "invoice heal failed";
+      console.error("[api/bookings GET] invoice heal", message);
+    }
     const doc = await Booking.findOne({ id }).lean();
     if (!doc) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -278,7 +292,7 @@ export async function PATCH(request: Request, { params }: Params) {
       if (!technicianOwnsJob(existingClient, session.driverProfileId)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
-      if (wantsPickupDetails && existingClient.status !== "SCHEDULED") {
+      if (wantsPickupDetails && !isVanCollectStatus(existingClient.status)) {
         return NextResponse.json(
           { error: "Rug details can only be updated before collection." },
           { status: 409 }
@@ -299,6 +313,12 @@ export async function PATCH(request: Request, { params }: Params) {
       if (existingClient.status !== "READY") {
         return NextResponse.json(
           { error: "Schedule delivery once the rug is READY." },
+          { status: 409 }
+        );
+      }
+      if (isOfficeCollect(existingClient)) {
+        return NextResponse.json(
+          { error: "This rug is collected from the branch. It does not need a delivery driver." },
           { status: 409 }
         );
       }
@@ -559,16 +579,55 @@ export async function PATCH(request: Request, { params }: Params) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
+    let clientUserId: string | null = null;
+    let loyaltyUserId: string | null = null;
     if ($set.status === "DELIVERED") {
-      await awardDeliveredBooking({
+      const rewards = await awardDeliveredBooking({
         id: String(existing.id),
         userId: existing.userId,
         customer: existing.customer as { email?: unknown } | null | undefined,
         status: String(existing.status),
       });
+      clientUserId = rewards.clientUserId;
+      loyaltyUserId = rewards.loyaltyUserId;
     }
 
     const client = toClientBooking(doc as Record<string, unknown>);
+    try {
+      await notifyAfterBookingUpdate({
+        previousStatus: String(existing.status ?? ""),
+        booking: client,
+        deliveryDateSet: deliveryPatch?.ok ? deliveryPatch.patch.deliveryDate : null,
+        clientUserId,
+        loyaltyUserId,
+      });
+    } catch (err) {
+      console.error("[api/bookings] customer email", err);
+    }
+
+    if (wantsAssign) {
+      const previousDriverId =
+        typeof existing.assignedDriverId === "string"
+          ? existing.assignedDriverId.trim()
+          : "";
+      const nextDriverId =
+        typeof $set.assignedDriverId === "string"
+          ? $set.assignedDriverId.trim()
+          : "";
+      if (nextDriverId && nextDriverId !== previousDriverId) {
+        try {
+          await notifyDriverAssigned({
+            booking: client,
+            previousDriverId,
+            nextDriverId,
+            previousUpdatedAt: existing.updatedAt,
+          });
+        } catch (err) {
+          console.error("[api/bookings] driver email", err);
+        }
+      }
+    }
+
     const withVehicles = await withJobVehicles(client, session);
     return NextResponse.json(
       await bookingSignaturesForSession(withVehicles, doc, session)

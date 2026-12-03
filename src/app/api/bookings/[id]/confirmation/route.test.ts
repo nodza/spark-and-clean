@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   saveBookingSignature: vi.fn(),
   deleteBookingSignature: vi.fn(),
   awardDeliveredBooking: vi.fn(),
+  notifyAfterBookingUpdate: vi.fn(),
 }));
 
 vi.mock("@/lib/session", () => ({ getSession: mocks.getSession }));
@@ -29,6 +30,9 @@ vi.mock("@/lib/s3BookingSignatures", () => ({
 }));
 vi.mock("@/lib/bookingDeliveryRewards", () => ({
   awardDeliveredBooking: mocks.awardDeliveredBooking,
+}));
+vi.mock("@/lib/email/bookingNotifications", () => ({
+  notifyAfterBookingUpdate: mocks.notifyAfterBookingUpdate,
 }));
 
 import { POST } from "./route";
@@ -167,6 +171,12 @@ describe("POST /api/bookings/[id]/confirmation", () => {
       confirmedAt: expect.any(String),
     });
     expect(mocks.awardDeliveredBooking).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyAfterBookingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        previousStatus: "READY",
+        booking: expect.objectContaining({ status: "DELIVERED" }),
+      })
+    );
   });
 
   it("does not complete delivery if the client confirmation is unchecked", async () => {

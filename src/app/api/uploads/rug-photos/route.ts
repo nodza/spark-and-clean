@@ -25,7 +25,7 @@ function clientIp(request: Request) {
  * The booking stores the key, never this URL.
  */
 export async function POST(request: Request) {
-  const rate = checkRateLimit(
+  const rate = await checkRateLimit(
     `rug-photo:${clientIp(request)}`,
     UPLOAD_LIMIT,
     UPLOAD_WINDOW_MS
@@ -80,7 +80,7 @@ export async function POST(request: Request) {
 
 /** Remove an upload that was never saved on a booking. */
 export async function DELETE(request: Request) {
-  const rate = checkRateLimit(
+  const rate = await checkRateLimit(
     `rug-photo:${clientIp(request)}`,
     UPLOAD_LIMIT,
     UPLOAD_WINDOW_MS

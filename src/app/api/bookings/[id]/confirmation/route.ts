@@ -16,6 +16,7 @@ import {
   saveBookingSignature,
 } from "@/lib/s3BookingSignatures";
 import { awardDeliveredBooking } from "@/lib/bookingDeliveryRewards";
+import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
 import type { BookingStatus } from "@/types/booking";
 
 type Params = { params: Promise<{ id: string }> };
@@ -209,11 +210,17 @@ export async function POST(request: Request, { params }: Params) {
     }
 
     if (status === "DELIVERED") {
-      await awardDeliveredBooking({
+      const rewards = await awardDeliveredBooking({
         id: String(existing.id),
         userId: existing.userId,
         customer: existing.customer as { email?: unknown } | null | undefined,
         status: String(existing.status),
+      });
+      await notifyAfterBookingUpdate({
+        previousStatus: String(existing.status ?? ""),
+        booking: toClientBooking(updated as Record<string, unknown>),
+        clientUserId: rewards.clientUserId,
+        loyaltyUserId: rewards.loyaltyUserId,
       });
     }
 
