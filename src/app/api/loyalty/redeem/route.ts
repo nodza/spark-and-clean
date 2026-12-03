@@ -28,7 +28,7 @@ export async function GET() {
   try {
     const session = await getSession();
     const caller = clientSession(session);
-    if ("error" in caller) return caller.error;
+    if ("error" in caller && caller.error) return caller.error;
 
     await connectDB();
     const codes = await listOpenRewardCodes(caller.id);
@@ -50,7 +50,7 @@ export async function POST() {
   try {
     const session = await getSession();
     const caller = clientSession(session);
-    if ("error" in caller) return caller.error;
+    if ("error" in caller && caller.error) return caller.error;
 
     await connectDB();
     const result = await redeemLoyaltyReward(caller.id);
