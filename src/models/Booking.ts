@@ -116,6 +116,12 @@ const BookingRugSchema = new Schema(
   {
     id: { type: String, required: true, trim: true },
     type: { type: String, required: true, trim: true },
+    color: { type: String, trim: true, maxlength: MAX_RUG_COLOR_LEN },
+    specialNotes: {
+      type: String,
+      trim: true,
+      maxlength: MAX_RUG_SPECIAL_NOTES_LEN,
+    },
     widthM: { type: Number, default: null },
     lengthM: { type: Number, default: null },
     areaSqM: { type: Number, required: true, min: 0 },

@@ -88,6 +88,16 @@ export type MeasurementBooking = {
 export type MeasurementWrite = {
   set: Record<string, unknown>;
   unset?: Record<string, "">;
+  /** Fields for one `rugs[]` element. Prefer positional `$[rugLine]` writes. */
+  line?: {
+    id: string;
+    set: Record<string, unknown>;
+  };
+  /**
+   * Full list used only when the booking has no `rugs` array yet
+   * (legacy singular rows). Avoids wiping sibling lines on concurrent saves.
+   */
+  seedRugs?: BookingRug[];
 };
 
 function pricingAddOns(addOns: AddOnSource | null | undefined): {
@@ -159,18 +169,19 @@ export function priceMeasuredLines(input: {
   if ("error" in quote) return { ok: false, error: quote.error };
 
   const targetQuote = quote.lines[index];
-  const rugs = input.lines.map((line, lineIndex) => {
+  const lineMeasured = lineMeasuredQuote(
+    targetQuote.estimatedPriceMin,
+    targetQuote.estimatedPriceMax,
+    input.measuredAt
+  );
+  const seedRugs = input.lines.map((line, lineIndex) => {
     if (lineIndex !== index) return line;
     return {
       ...line,
       widthM: input.widthM,
       lengthM: input.lengthM,
       areaSqM: targetQuote.areaSqM,
-      measuredQuote: lineMeasuredQuote(
-        targetQuote.estimatedPriceMin,
-        targetQuote.estimatedPriceMax,
-        input.measuredAt
-      ),
+      measuredQuote: lineMeasured,
     };
   });
 
@@ -205,7 +216,6 @@ export function priceMeasuredLines(input: {
   };
 
   const set: Record<string, unknown> = {
-    rugs,
     measuredQuote,
     refundRequired,
     refundDueCents,
@@ -222,19 +232,31 @@ export function priceMeasuredLines(input: {
     set["rug.areaSqM"] = targetQuote.areaSqM;
   }
 
+  const line = {
+    id: targetId,
+    set: {
+      widthM: input.widthM,
+      lengthM: input.lengthM,
+      areaSqM: targetQuote.areaSqM,
+      measuredQuote: lineMeasured,
+    },
+  };
+
   if (quote.promotion) {
     set["promotion.couponId"] = quote.promotion.couponId;
     set["promotion.code"] = quote.promotion.code;
     set["promotion.discountCents"] = quote.promotion.discountCents;
     set["promotion.amountDueCents"] = quote.promotion.amountDueCents + collectionFeeRand * 100;
     set.couponCode = quote.promotion.code;
-    return { ok: true, write: { set } };
+    return { ok: true, write: { set, line, seedRugs } };
   }
 
   return {
     ok: true,
     write: {
       set,
+      line,
+      seedRugs,
       unset: {
         "promotion.amountDueCents": "",
         "promotion.discountCents": "",
@@ -449,9 +471,28 @@ export async function commitMeasuredSize(input: {
     });
     if (!priced.ok) return { ok: false, status: 400, error: priced.error };
 
-    const update: Record<string, unknown> = {
-      $set: { ...jobSet, ...priced.write.set },
+    const hasStoredRugs =
+      Array.isArray(booking.rugs) && (booking.rugs as unknown[]).length > 0;
+    const $set: Record<string, unknown> = {
+      ...jobSet,
+      ...priced.write.set,
     };
+    const options: {
+      new: true;
+      runValidators: true;
+      arrayFilters?: Record<string, unknown>[];
+    } = { new: true, runValidators: true };
+
+    if (hasStoredRugs && priced.write.line) {
+      for (const [key, value] of Object.entries(priced.write.line.set)) {
+        $set[`rugs.$[rugLine].${key}`] = value;
+      }
+      options.arrayFilters = [{ "rugLine.id": priced.write.line.id }];
+    } else if (priced.write.seedRugs) {
+      $set.rugs = priced.write.seedRugs;
+    }
+
+    const update: Record<string, unknown> = { $set };
     if (priced.write.unset && Object.keys(priced.write.unset).length > 0) {
       update.$unset = priced.write.unset;
     }
@@ -459,7 +500,7 @@ export async function commitMeasuredSize(input: {
     const updated = await Booking.findOneAndUpdate(
       paidUnchangedFilter(bookingId, seenPaid),
       update,
-      { new: true, runValidators: true }
+      options
     ).lean();
 
     if (updated) {

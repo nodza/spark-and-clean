@@ -22,35 +22,37 @@ const printStyles = `
   @media screen { body { padding: 16px; } }
 `;
 
-function RugTagCard({
+export function RugTagCard({
   booking,
   rug,
   index,
   total,
-  busyId,
-  onBusy,
   onTagged,
+  disabled = false,
+  compact = false,
 }: {
   booking: Booking;
   rug: BookingRug;
   index: number;
   total: number;
-  busyId: string | null;
-  onBusy: (id: string | null) => void;
   onTagged: (booking: Booking) => void;
+  disabled?: boolean;
+  /** Nest under an item card without an extra outer heading weight. */
+  compact?: boolean;
 }) {
+  const [busy, setBusy] = useState(false);
   const [tagCodeInput, setTagCodeInput] = useState("");
   const [tagError, setTagError] = useState<string | null>(null);
   const [printError, setPrintError] = useState<string | null>(null);
   const tagCode = hasRugTagCode(rug.tagCode) ? rug.tagCode!.trim() : "";
-  const busy = busyId === rug.id;
   const position = `Rug ${index + 1} / ${total}`;
   const qrUrl = tagCode ? `/api/rugs/${encodeURIComponent(tagCode)}/qr` : "";
   const inputId = `rug-tag-code-${rug.id}`;
+  const locked = busy || disabled;
 
   async function attachTag(code?: string) {
-    if (busyId || tagCode) return;
-    onBusy(rug.id);
+    if (locked || tagCode) return;
+    setBusy(true);
     setTagError(null);
 
     try {
@@ -71,7 +73,7 @@ function RugTagCard({
     } catch (err) {
       setTagError(err instanceof Error ? err.message : "Could not attach tag");
     } finally {
-      onBusy(null);
+      setBusy(false);
     }
   }
 
@@ -116,7 +118,11 @@ function RugTagCard({
   return (
     <section
       aria-labelledby={`rug-tag-sticker-heading-${rug.id}`}
-      className="mt-3 rounded-xl border border-[#d7e9e4] bg-[#f5fbf8] px-[15px] py-3.5"
+      className={
+        compact
+          ? "mt-3 rounded-lg border border-[#d7e9e4] bg-[#f5fbf8] px-3 py-3"
+          : "mt-3 rounded-xl border border-[#d7e9e4] bg-[#f5fbf8] px-[15px] py-3.5"
+      }
     >
       <div className="flex items-center gap-2 text-sm font-bold text-navy">
         <Tag className="size-4 text-[#0a7a63]" aria-hidden />
@@ -168,13 +174,14 @@ function RugTagCard({
       ) : (
         <>
           <p className="mt-1 text-xs text-[#6b7280]">
-            Attach a tag before marking this rug collected.
+            Attach a tag before marking this job collected.
           </p>
           <label
             htmlFor={inputId}
             className="mb-1.5 mt-3 block text-xs font-semibold text-[#32373c]"
           >
-            Pre-printed tag code <span className="font-normal text-[#9aa0a6]">(optional)</span>
+            Pre-printed tag code{" "}
+            <span className="font-normal text-[#9aa0a6]">(optional)</span>
           </label>
           <input
             id={inputId}
@@ -182,7 +189,7 @@ function RugTagCard({
             onChange={(event) => setTagCodeInput(event.target.value.toUpperCase())}
             autoCapitalize="characters"
             autoComplete="off"
-            disabled={busy}
+            disabled={locked}
             placeholder="e.g. SC-RUG-ABC12345"
             className="h-11 w-full rounded-lg border border-[#d9e1e5] bg-white px-3 text-sm text-navy outline-none placeholder:text-[#9aa0a6] focus:border-[#0a7a63] focus:ring-2 focus:ring-[#0a7a63]/15 disabled:opacity-60"
           />
@@ -190,22 +197,22 @@ function RugTagCard({
             {tagCodeInput.trim() ? (
               <button
                 type="button"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => void attachTag(tagCodeInput.trim())}
                 className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-[#0a7a63] px-3 text-xs font-bold text-white hover:bg-[#086b56] disabled:pointer-events-none disabled:opacity-60"
               >
                 {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                {busy ? "Attaching?" : "Use this code"}
+                {busy ? "Attaching…" : "Use this code"}
               </button>
             ) : (
               <button
                 type="button"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => void attachTag()}
                 className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-[#0a7a63] px-3 text-xs font-bold text-white hover:bg-[#086b56] disabled:pointer-events-none disabled:opacity-60"
               >
                 {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                {busy ? "Attaching?" : "Generate tag"}
+                {busy ? "Attaching…" : "Generate tag"}
               </button>
             )}
           </div>
@@ -221,7 +228,6 @@ function RugTagCard({
 }
 
 export function RugTagIntake({ booking, onTagged }: RugTagIntakeProps) {
-  const [busyId, setBusyId] = useState<string | null>(null);
   const rugs = bookingRugs(booking);
 
   return (
@@ -233,8 +239,6 @@ export function RugTagIntake({ booking, onTagged }: RugTagIntakeProps) {
           rug={rug}
           index={index}
           total={rugs.length}
-          busyId={busyId}
-          onBusy={setBusyId}
           onTagged={onTagged}
         />
       ))}

@@ -1,10 +1,16 @@
 import { MAX_RUGS_PER_BOOKING, newBookingRugId } from "@/lib/bookingRugs";
+import {
+  MAX_RUG_COLOR_LEN,
+  MAX_RUG_SPECIAL_NOTES_LEN,
+} from "@/lib/bookingFieldLimits";
 import { parseRugPhotoKeys } from "@/lib/rugPhotos";
 import type { RugAddOns } from "@/types/booking";
 
 export type PostedRugLine = {
   id: string;
   type: string;
+  color: string;
+  specialNotes: string;
   widthM: number | null;
   lengthM: number | null;
   photos: string[];
@@ -35,6 +41,26 @@ function readId(value: unknown): string {
   return newBookingRugId();
 }
 
+function readOptionalText(
+  value: unknown,
+  maxLen: number
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (value == null) return { ok: true, value: "" };
+  if (typeof value !== "string") {
+    return { ok: false, error: "Rug colour and notes must be text." };
+  }
+  if (value.length > maxLen) {
+    return {
+      ok: false,
+      error:
+        maxLen === MAX_RUG_COLOR_LEN
+          ? "Invalid rug color"
+          : "Special notes must be 1000 characters or fewer.",
+    };
+  }
+  return { ok: true, value: value.trim() };
+}
+
 /**
  * `rugs: null` means the client did not send a list, so confirm keeps using `rug`.
  * A list is repriced on the server. Posted line prices are not read.
@@ -60,6 +86,13 @@ export function parsePostedRugs(
     const raw = item as Record<string, unknown>;
     const type = typeof raw.type === "string" ? raw.type.trim() : "";
     if (!type) return { ok: false, error: "Each rug needs a type." };
+    const color = readOptionalText(raw.color, MAX_RUG_COLOR_LEN);
+    if (!color.ok) return color;
+    const specialNotes = readOptionalText(
+      raw.specialNotes,
+      MAX_RUG_SPECIAL_NOTES_LEN
+    );
+    if (!specialNotes.ok) return specialNotes;
     const photos = parseRugPhotoKeys(raw.photos);
     const labelPhotos = parseRugPhotoKeys(raw.labelPhotos);
     if (photos === null || labelPhotos === null) {
@@ -74,6 +107,8 @@ export function parsePostedRugs(
     rugs.push({
       id,
       type,
+      color: color.value,
+      specialNotes: specialNotes.value,
       widthM: readMeters(raw.widthM),
       lengthM: readMeters(raw.lengthM),
       photos: photos ?? [],

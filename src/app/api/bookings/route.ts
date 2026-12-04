@@ -264,6 +264,8 @@ export async function POST(request: Request) {
           id: line.id,
           rug: {
             type: line.type,
+            color: line.color,
+            specialNotes: line.specialNotes,
             widthM: line.widthM,
             lengthM: line.lengthM,
             areaSqM: priced?.areaSqM ?? 0,
@@ -279,6 +281,8 @@ export async function POST(request: Request) {
       payload.addOns = first.addOns;
       payload.rug = {
         type: first.type,
+        ...(first.color ? { color: first.color } : {}),
+        ...(first.specialNotes ? { specialNotes: first.specialNotes } : {}),
         widthM: first.widthM,
         lengthM: first.lengthM,
         areaSqM: first.areaSqM,

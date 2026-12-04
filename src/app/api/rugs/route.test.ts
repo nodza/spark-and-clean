@@ -417,13 +417,18 @@ describe("POST /api/rugs", () => {
     });
     expect(response.status).toBe(200);
     const written = mocks.bookingFindOneAndUpdate.mock.calls[0][1] as {
-      $set: { rugs: { id: string; tagCode?: string }[]; "rug.tagCode"?: string };
+      $set: {
+        "rugs.$[rugLine].tagCode"?: string;
+        "rugs.$[rugLine].assetId"?: unknown;
+        "rug.tagCode"?: string;
+      };
+    };
+    const options = mocks.bookingFindOneAndUpdate.mock.calls[0][2] as {
+      arrayFilters?: { "rugLine.id": string }[];
     };
     expect(written.$set["rug.tagCode"]).toBeUndefined();
-    expect(written.$set.rugs.map((line) => [line.id, line.tagCode])).toEqual([
-      ["line-a", "SC-RUG-FIRST1"],
-      ["line-b", "SC-RUG-SECOND"],
-    ]);
+    expect(written.$set["rugs.$[rugLine].tagCode"]).toBe("SC-RUG-SECOND");
+    expect(options.arrayFilters).toEqual([{ "rugLine.id": "line-b" }]);
   });
 
   it("returns 403 when a different technician tries to tag the booking", async () => {

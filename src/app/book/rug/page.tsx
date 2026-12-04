@@ -57,6 +57,10 @@ function submittedRugs(rugs: WizardRug[]): BookingRug[] {
   return rugs.map((rug, index) => ({
     id: rug.id,
     type: rug.type,
+    ...(rug.color.trim() ? { color: rug.color.trim() } : {}),
+    ...(rug.specialNotes.trim()
+      ? { specialNotes: rug.specialNotes.trim() }
+      : {}),
     widthM: rug.widthM,
     lengthM: rug.lengthM,
     areaSqM: rug.areaSqM,

@@ -86,6 +86,12 @@ function readMeasuredQuote(value: unknown): MeasuredQuote | undefined {
   };
 }
 
+function readTrimmed(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
 function lineFromSingular(
   source: RugListSource,
   id: string
@@ -96,9 +102,13 @@ function lineFromSingular(
   const measuredQuote = readMeasuredQuote(source.measuredQuote);
   const photos = readPhotos(rug.photos);
   const labelPhotos = readPhotos(rug.labelPhotos);
+  const color = readTrimmed(rug.color);
+  const specialNotes = readTrimmed(rug.specialNotes);
   return {
     id,
     type: typeof rug.type === "string" ? rug.type : "",
+    ...(color ? { color } : {}),
+    ...(specialNotes ? { specialNotes } : {}),
     widthM: readMeters(rug.widthM),
     lengthM: readMeters(rug.lengthM),
     areaSqM: readArea(rug.areaSqM),
@@ -125,9 +135,13 @@ function lineFromStored(value: unknown, index: number): BookingRug | null {
   const measuredQuote = readMeasuredQuote(raw.measuredQuote);
   const photos = readPhotos(raw.photos);
   const labelPhotos = readPhotos(raw.labelPhotos);
+  const color = readTrimmed(raw.color);
+  const specialNotes = readTrimmed(raw.specialNotes);
   return {
     id: readId(raw.id, `rug-${index + 1}`),
     type: typeof raw.type === "string" ? raw.type : "",
+    ...(color ? { color } : {}),
+    ...(specialNotes ? { specialNotes } : {}),
     widthM: readMeters(raw.widthM),
     lengthM: readMeters(raw.lengthM),
     areaSqM: readArea(raw.areaSqM),

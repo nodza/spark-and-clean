@@ -87,6 +87,8 @@ export interface BookingRug {
   /** Stable line id. Legacy rows that only stored `rug` use `rug-1`. */
   id: string;
   type: string;
+  color?: string;
+  specialNotes?: string;
   widthM: number | null;
   lengthM: number | null;
   areaSqM: number;
