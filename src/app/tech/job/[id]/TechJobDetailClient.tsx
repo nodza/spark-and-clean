@@ -29,19 +29,20 @@ import {
 } from "@/lib/techUi";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useBookingLiveTracking } from "@/hooks/useBookingLiveTracking";
-import type { Booking } from "@/types/booking";
+import type { Booking, BookingRug } from "@/types/booking";
 import { formatServiceAreaLabel } from "@/types/user";
 import { cn } from "@/lib/utils";
 import { telHref } from "@/lib/phone";
 import { FieldMessagesPanel } from "@/components/booking/FieldMessagesPanel";
-import { DriverMeasurement } from "@/components/tech/DriverMeasurement";
-import { RugTagIntake } from "@/components/tech/RugTagIntake";
-import { Textarea } from "@/components/ui/textarea";
+import { bookingRugs } from "@/lib/bookingRugs";
 import {
-  hasRugTagCode,
+  everyRugTagged,
   isVanCollectStatus,
   isVanDeliverStatus,
 } from "@/lib/fieldStatus";
+import { DriverMeasurement } from "@/components/tech/DriverMeasurement";
+import { RugTagCard } from "@/components/tech/RugTagIntake";
+import { Textarea } from "@/components/ui/textarea";
 import {
   formatAssignedDriverLine,
   resolveJobVehicles,
@@ -242,7 +243,11 @@ export function TechJobDetailClient() {
     router.push("/tech/dashboard");
   };
 
-  const handleSaveMeasurement = async (widthM: number, lengthM: number) => {
+  const handleSaveMeasurement = async (
+    widthM: number,
+    lengthM: number,
+    rugId?: string
+  ) => {
     if (loadState.kind !== "ready" || pendingStatus || fieldUpdateLock.current) {
       return "Could not save this size. Try again.";
     }
@@ -252,19 +257,22 @@ export function TechJobDetailClient() {
     fieldUpdateLock.current = true;
     setActionError(null);
 
-    const error = await saveMeasuredSize(bookingId, { widthM, lengthM });
+    const error = await saveMeasuredSize(bookingId, { widthM, lengthM, rugId });
     const readSaved = () =>
       useBookingStore
         .getState()
         .bookings.find((candidate) => candidate.id === bookingId);
 
     let saved = readSaved();
-    const priced = (booking: Booking | undefined) =>
-      booking != null &&
-      booking.rug.widthM === widthM &&
-      booking.rug.lengthM === lengthM &&
-      booking.measuredQuote != null &&
-      typeof booking.billing?.amountDueCents === "number";
+    const priced = (booking: Booking | undefined) => {
+      if (!booking?.measuredQuote || typeof booking.billing?.amountDueCents !== "number") {
+        return false;
+      }
+      const line =
+        bookingRugs(booking).find((rug) => rug.id === rugId) ??
+        bookingRugs(booking)[0];
+      return line?.widthM === widthM && line?.lengthM === lengthM;
+    };
 
     if (!error && !priced(saved)) {
       try {
@@ -296,7 +304,8 @@ export function TechJobDetailClient() {
 
   const handleSavePickupDetails = async (
     rugColor: string,
-    specialNotes: string
+    specialNotes: string,
+    rugId?: string
   ) => {
     if (loadState.kind !== "ready" || fieldUpdateLock.current) {
       return "Could not save rug details. Try again.";
@@ -305,7 +314,11 @@ export function TechJobDetailClient() {
     const previous = loadState.booking;
 
     fieldUpdateLock.current = true;
-    const error = await savePickupDetails(bookingId, { rugColor, specialNotes });
+    const error = await savePickupDetails(bookingId, {
+      rugColor,
+      specialNotes,
+      rugId,
+    });
     const saved = useBookingStore
       .getState()
       .bookings.find((candidate) => candidate.id === bookingId);
@@ -472,19 +485,19 @@ function JobContent({
   actionError: string | null;
   onTagged: (booking: Booking) => void;
   onStatusUpdate: (status: "COLLECTED" | "DELIVERED") => void;
-  onSaveMeasurement: (widthM: number, lengthM: number) => Promise<string | null>;
+  onSaveMeasurement: (
+    widthM: number,
+    lengthM: number,
+    rugId?: string
+  ) => Promise<string | null>;
   onSavePickupDetails: (
     rugColor: string,
-    specialNotes: string
+    specialNotes: string,
+    rugId?: string
   ) => Promise<string | null>;
   onBack: () => void;
 }) {
-  const [rugColor, setRugColor] = useState(booking.rug.color ?? "");
-  const [specialNotes, setSpecialNotes] = useState(
-    booking.rug.specialNotes ?? ""
-  );
   const [savingPickupDetails, setSavingPickupDetails] = useState(false);
-  const [pickupDetailsError, setPickupDetailsError] = useState<string | null>(null);
 
   const phone = booking.customer.phone?.trim() ?? "";
   const phoneHref = phone ? telHref(phone) : null;
@@ -498,32 +511,32 @@ function JobContent({
     isVanCollectStatus(booking.status) || pendingStatus === "COLLECTED";
   const canDeliver =
     isVanDeliverStatus(booking.status) || pendingStatus === "DELIVERED";
-  const hasTagCode = hasRugTagCode(booking.rug.tagCode);
+  const rugLines = bookingRugs(booking);
+  const hasTagCode = everyRugTagged(rugLines);
   const canEditPickupDetails =
     isVanCollectStatus(booking.status) && pendingStatus !== "COLLECTED";
 
-  async function submitPickupDetails() {
+  async function submitPickupDetails(
+    rug: BookingRug,
+    rugColor: string,
+    specialNotes: string
+  ) {
     if (busy) return;
     setSavingPickupDetails(true);
-    setPickupDetailsError(null);
-    const error = await onSavePickupDetails(rugColor, specialNotes);
+    const error = await onSavePickupDetails(rugColor, specialNotes, rug.id);
     setSavingPickupDetails(false);
     if (error) {
-      setPickupDetailsError(error);
       toast.error(error);
-      return;
+      return error;
     }
     toast.success("Rug details saved.");
+    return null;
   }
 
   function submitCollect() {
     if (busy) return;
     onStatusUpdate("COLLECTED");
   }
-  const addOns = bookingAddOnLabels(booking.addOns);
-  const conditionPhotos = (booking.rug.photos ?? []).filter(isDisplayablePhotoUrl);
-  const labelPhotos = (booking.rug.labelPhotos ?? []).filter(isDisplayablePhotoUrl);
-
   const needsTag = canCollect && !hasTagCode && !busy;
   const showActionBar = canCollect || canDeliver;
 
@@ -545,7 +558,9 @@ function JobContent({
           id="collect-tag-hint"
           className="mb-2 text-center text-xs font-semibold text-[#6b7280]"
         >
-          Attach a tag code before collecting.
+          {rugLines.length > 1
+            ? "Tag every rug before collecting."
+            : "Attach a tag code before collecting."}
         </p>
       ) : null}
       {canCollect ? (
@@ -700,99 +715,76 @@ function JobContent({
       <p className="mb-2.5 mt-[22px] text-[10.5px] font-extrabold tracking-[0.13em] text-[#9aa0a6]">
         ITEMS TO COLLECT
       </p>
-      <div className="rounded-xl border border-[#e3e7ed] bg-white px-[15px] py-3.5">
-        <div className="text-sm font-bold text-navy">{booking.rug.type}</div>
-        <DriverMeasurement
-          booking={booking}
-          disabled={busy}
-          onSave={onSaveMeasurement}
-        />
-
-        <div className="mt-3">
-          <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
-            ADD-ONS
-          </div>
-          {addOns.length > 0 ? (
-            <ul className="mt-1.5 flex flex-wrap gap-1.5">
-              {addOns.map((label) => (
-                <li
-                  key={label}
-                  className="rounded-full border border-[#e3e7ed] bg-[#f5f7fa] px-2.5 py-1 text-[11px] font-bold text-navy"
-                >
-                  {label}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-1 text-xs text-[#9aa0a6]">None</p>
-          )}
-        </div>
-
-        <div className="mt-4 border-t border-[#f0f2f6] pt-3">
-          <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
-            COLOUR AND CLIENT NOTES
-          </div>
-          {canEditPickupDetails ? (
-            <div className="mt-2 space-y-3">
-              <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
-                <span>Rug colour</span>
-                <input
-                  value={rugColor}
-                  maxLength={120}
-                  onChange={(event) => setRugColor(event.target.value)}
-                  className="h-10 w-full rounded-md border border-[#d7dce3] bg-white px-3 text-sm font-normal text-[#20252a] outline-none focus:border-[#0a7a63] focus:ring-2 focus:ring-[#0a7a63]/15"
-                />
-              </label>
-              <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
-                <span>Special notes from client</span>
-                <Textarea
-                  value={specialNotes}
-                  maxLength={1000}
-                  rows={3}
-                  onChange={(event) => setSpecialNotes(event.target.value)}
-                  className="text-sm font-normal"
-                />
-              </label>
-              {pickupDetailsError ? (
-                <p role="alert" className="text-xs font-semibold text-[#b33232]">
-                  {pickupDetailsError}
-                </p>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
+      <div className="flex flex-col gap-3">
+        {rugLines.map((rug, index) => {
+          const lineAddOns = bookingAddOnLabels(rug.addOns);
+          const lineCondition = (rug.photos ?? []).filter(isDisplayablePhotoUrl);
+          const lineLabels = (rug.labelPhotos ?? []).filter(isDisplayablePhotoUrl);
+          return (
+            <div
+              key={rug.id}
+              className="rounded-xl border border-[#e3e7ed] bg-white px-[15px] py-3.5"
+            >
+              <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
+                Rug {index + 1} / {rugLines.length}
+              </div>
+              <div className="text-sm font-bold text-navy">{rug.type}</div>
+              <DriverMeasurement
+                booking={booking}
+                rug={rug}
                 disabled={busy}
-                onClick={() => void submitPickupDetails()}
-              >
-                {savingPickupDetails ? "Saving…" : "Save rug details"}
-              </Button>
+                onSave={onSaveMeasurement}
+              />
+              <div className="mt-3">
+                <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
+                  ADD-ONS
+                </div>
+                {lineAddOns.length > 0 ? (
+                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                    {lineAddOns.map((label) => (
+                      <li
+                        key={label}
+                        className="rounded-full border border-[#e3e7ed] bg-[#f5f7fa] px-2.5 py-1 text-[11px] font-bold text-navy"
+                      >
+                        {label}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 text-xs text-[#9aa0a6]">None</p>
+                )}
+              </div>
+              <div className="mt-3">
+                <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
+                  PHOTOS
+                </div>
+                <JobPhotos
+                  key={`${booking.id}-${rug.id}`}
+                  conditionPhotos={lineCondition}
+                  labelPhotos={lineLabels}
+                />
+              </div>
+              <RugLineDetails
+                rug={rug}
+                canEdit={canEditPickupDetails}
+                disabled={busy}
+                saving={savingPickupDetails}
+                onSave={(color, notes) => submitPickupDetails(rug, color, notes)}
+              />
+              {canCollect ? (
+                <RugTagCard
+                  booking={booking}
+                  rug={rug}
+                  index={index}
+                  total={rugLines.length}
+                  onTagged={onTagged}
+                  disabled={busy}
+                  compact
+                />
+              ) : null}
             </div>
-          ) : (
-            <dl className="mt-2 space-y-2 text-sm text-[#32373c]">
-              <div>
-                <dt className="text-xs text-[#9aa0a6]">Rug colour</dt>
-                <dd>{booking.rug.color?.trim() || "Not provided"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[#9aa0a6]">Special notes</dt>
-                <dd className="whitespace-pre-wrap">
-                  {booking.rug.specialNotes?.trim() || "None"}
-                </dd>
-              </div>
-            </dl>
-          )}
-        </div>
-
-        <div className="mt-3">
-          <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
-            PHOTOS
-          </div>
-          <JobPhotos
-            key={booking.id}
-            conditionPhotos={conditionPhotos}
-            labelPhotos={labelPhotos}
-          />
-        </div>
+          );
+        })}
       </div>
       <p className="mb-2.5 mt-[22px] text-[10.5px] font-extrabold tracking-[0.13em] text-[#9aa0a6]">
         FIELD MESSAGES
@@ -810,12 +802,6 @@ function JobContent({
       </div>
 
       <div className="mt-[22px]">
-        {canCollect ? (
-          <div className="mb-3">
-            <RugTagIntake booking={booking} onTagged={onTagged} />
-          </div>
-        ) : null}
-
         {!pendingStatus && booking.status === "COLLECTED" ? (
           <div className="rounded-full border border-[#e3e7ed] bg-white py-3.5 text-center text-sm font-bold text-[#9aa0a6]">
             Collected
@@ -837,5 +823,89 @@ function JobContent({
       </div>
       </div>
     </TechAppShell>
+  );
+}
+
+function RugLineDetails({
+  rug,
+  canEdit,
+  disabled,
+  saving,
+  onSave,
+}: {
+  rug: BookingRug;
+  canEdit: boolean;
+  disabled: boolean;
+  saving: boolean;
+  onSave: (color: string, notes: string) => Promise<string | null | undefined>;
+}) {
+  const [rugColor, setRugColor] = useState(rug.color ?? "");
+  const [specialNotes, setSpecialNotes] = useState(rug.specialNotes ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRugColor(rug.color ?? "");
+    setSpecialNotes(rug.specialNotes ?? "");
+  }, [rug.id, rug.color, rug.specialNotes]);
+
+  return (
+    <div className="mt-3 rounded-lg border border-[#e3e7ed] bg-[#f8fafc] px-3 py-3">
+      <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
+        COLOUR AND CLIENT NOTES
+      </div>
+      {canEdit ? (
+        <div className="mt-2 space-y-3">
+          <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
+            <span>Rug colour</span>
+            <input
+              value={rugColor}
+              maxLength={120}
+              onChange={(event) => setRugColor(event.target.value)}
+              className="h-10 w-full rounded-md border border-[#d7dce3] bg-white px-3 text-sm font-normal text-[#20252a] outline-none focus:border-[#0a7a63] focus:ring-2 focus:ring-[#0a7a63]/15"
+            />
+          </label>
+          <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
+            <span>Special notes from client</span>
+            <Textarea
+              value={specialNotes}
+              maxLength={1000}
+              rows={3}
+              onChange={(event) => setSpecialNotes(event.target.value)}
+              className="text-sm font-normal"
+            />
+          </label>
+          {error ? (
+            <p role="alert" className="text-xs font-semibold text-[#b33232]">
+              {error}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              void (async () => {
+                setError(null);
+                const saveError = await onSave(rugColor, specialNotes);
+                if (saveError) setError(saveError);
+              })();
+            }}
+          >
+            {saving ? "Saving…" : "Save rug details"}
+          </Button>
+        </div>
+      ) : (
+        <dl className="mt-2 space-y-2 text-sm text-[#32373c]">
+          <div>
+            <dt className="text-xs text-[#9aa0a6]">Rug colour</dt>
+            <dd>{rug.color?.trim() || "Not provided"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#9aa0a6]">Special notes</dt>
+            <dd className="whitespace-pre-wrap">{rug.specialNotes?.trim() || "None"}</dd>
+          </div>
+        </dl>
+      )}
+    </div>
   );
 }
