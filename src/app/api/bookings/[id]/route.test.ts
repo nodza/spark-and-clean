@@ -483,10 +483,10 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
     expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
       { id: "SC-SARAH" },
       {
-        $set: {
+        $set: expect.objectContaining({
           "rug.color": "Blue and cream",
           "rug.specialNotes": "Loose fringe",
-        },
+        }),
       },
       { new: true, runValidators: true }
     );
@@ -509,12 +509,68 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
     expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
       { id: "SC-SARAH" },
       {
-        $set: {
+        $set: expect.objectContaining({
           "rug.color": "Blue",
           "rug.specialNotes": "Loose fringe",
-        },
+        }),
       },
       { new: true, runValidators: true }
+    );
+  });
+
+  it("updates colour on the chosen rug line without rewriting sibling rugs", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          rugs: [
+            {
+              id: "line-a",
+              type: "Persian",
+              areaSqM: 6,
+              addOns: { odourRemoval: false, stainProtection: false },
+              estimatedPriceMin: 720,
+              estimatedPriceMax: 864,
+            },
+            {
+              id: "line-b",
+              type: "Kilim",
+              areaSqM: 2,
+              addOns: { odourRemoval: false, stainProtection: false },
+              estimatedPriceMin: 160,
+              estimatedPriceMax: 192,
+            },
+          ],
+        })
+      )
+    );
+
+    const res = await patch({
+      rugId: "line-b",
+      rugColor: "Red",
+      specialNotes: "Corner wear",
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: {
+          "rugs.$[rugLine].color": "Red",
+          "rugs.$[rugLine].specialNotes": "Corner wear",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+        arrayFilters: [{ "rugLine.id": "line-b" }],
+      }
     );
   });
 

@@ -32,6 +32,14 @@ export function hasRugTagCode(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/** Collection needs a tag on every rug. One untagged rug blocks the job. */
+export function everyRugTagged(
+  rugs: { tagCode?: string | null }[] | null | undefined
+): boolean {
+  if (!rugs || rugs.length === 0) return false;
+  return rugs.every((rug) => hasRugTagCode(rug.tagCode));
+}
+
 export function isDepotStatus(status: BookingStatus): boolean {
   return DEPOT_STATUSES.includes(status);
 }
@@ -177,7 +185,10 @@ export function technicianFieldUpdate(input: {
   lengthProvided: boolean;
   widthM: unknown;
   lengthM: unknown;
-  tagCode: unknown;
+  /** Prefer `allRugsTagged` for multi-rug jobs. Kept for older single-tag callers. */
+  tagCode?: unknown;
+  /** True when every rug on the booking already has a tag. */
+  allRugsTagged?: boolean;
 }): TechnicianFieldUpdate {
   if (
     typeof input.driverProfileId !== "string" ||
@@ -196,7 +207,11 @@ export function technicianFieldUpdate(input: {
   }
 
   if (input.to === "COLLECTED") {
-    if (!hasRugTagCode(input.tagCode)) {
+    const tagged =
+      typeof input.allRugsTagged === "boolean"
+        ? input.allRugsTagged
+        : hasRugTagCode(input.tagCode);
+    if (!tagged) {
       return {
         ok: false,
         status: 409,
