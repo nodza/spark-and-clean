@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { BOOKING_STATUS_STEPS } from "@/components/booking/BookingStatusTimeline";
 import { SaveBookingAccountCard } from "@/components/booking/SaveBookingAccountCard";
 import { bookingStatusVariant } from "@/components/admin/bookingBadges";
+import { bookingRugs } from "@/lib/bookingRugs";
 import { bookingAddOnLabels, OPS_ADD_ON_COPY } from "@/lib/techUi";
 import { formatClientDeliveryLine } from "@/lib/deliverySchedule";
 import { APP_TIMEZONE, formatBookingCollection } from "@/lib/localCalendarDate";
@@ -22,7 +23,7 @@ import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
 import { telHref, whatsappHref } from "@/lib/phone";
 import { PayButton } from "@/components/payments/PayButton";
 import type { AuthUser } from "@/lib/authClient";
-import type { Booking, BookingStatus } from "@/types/booking";
+import type { Booking, BookingRug, BookingStatus } from "@/types/booking";
 import { formatServiceAreaLabel } from "@/types/user";
 import { formatQuoteRange, formatRandCents } from "@/lib/priceFormat";
 import { initialBookingTab } from "@/lib/bookingPageTab";
@@ -42,6 +43,12 @@ function formatRand(cents: number) {
 
 function formatEstimate(min: number, max: number) {
   return formatQuoteRange(min, max);
+}
+
+function linePriceLabel(rug: BookingRug) {
+  const quote = rug.measuredQuote;
+  if (quote) return formatEstimate(quote.estimatedPriceMin, quote.estimatedPriceMax);
+  return formatEstimate(rug.estimatedPriceMin, rug.estimatedPriceMax);
 }
 
 function paymentStatusPresentation(status: string): {
@@ -129,8 +136,14 @@ export function ClientBookingDetail({
   const currentIndex = BOOKING_STATUS_STEPS.findIndex(
     (step) => step.id === (booking.status as BookingStatus)
   );
+  const rugLines = bookingRugs(booking);
   const dims = formatDimensions(booking.rug.widthM, booking.rug.lengthM);
-  const title = dims.startsWith("To be") ? booking.rug.type : `${booking.rug.type} · ${dims}`;
+  const title =
+    rugLines.length > 1
+      ? `${rugLines.length} rugs`
+      : dims.startsWith("To be")
+        ? booking.rug.type
+        : `${booking.rug.type} · ${dims}`;
   const placed = placedLabel(booking.createdAt);
   const addOns = bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY);
   const estimate = formatEstimate(booking.estimatedPriceMin, booking.estimatedPriceMax);
@@ -163,7 +176,6 @@ export function ClientBookingDetail({
     (booking.paymentStatus === "UNPAID" || booking.paymentStatus === "DEPOSIT");
   const payKind = booking.paymentStatus === "DEPOSIT" ? "BALANCE" : "DEPOSIT";
   const payCents = payKind === "BALANCE" ? outstandingCents : depositCents;
-  const photo = photoSrc(booking.rug.photos);
   const couponCode = booking.promotion?.code || booking.couponCode;
   const discountCents = booking.promotion?.discountCents;
 
@@ -373,57 +385,94 @@ export function ClientBookingDetail({
           aria-labelledby="booking-tab-items"
           className="mt-5"
         >
-          <article className="mb-[11px] flex flex-wrap items-center gap-4 rounded-[12px] border border-[#e3e7ed] bg-white px-4 py-[18px] sm:gap-[18px] sm:px-5">
-            {photo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={photo}
-                alt=""
-                className="size-16 flex-none rounded-[9px] object-cover"
-              />
-            ) : (
-              <div className="flex size-16 flex-none items-center justify-center rounded-[9px] bg-[#f0f2f6] text-[10px] font-bold text-[#b3b9c2]">
-                PHOTO
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-[15px] font-bold text-[#000b49]">{title}</p>
-              <p className="mt-[5px] text-[12.5px] text-[#9aa0a6]">
-                {formatBookingCollection(booking.collectionDate, "d MMM yyyy")} ·{" "}
-                {slotLabel(booking.collectionSlot)} · {booking.suburb}
+          <div className="flex flex-col gap-[11px]">
+            {rugLines.map((rug, index) => {
+              const linePhoto = photoSrc(rug.photos);
+              const lineDims = formatDimensions(rug.widthM, rug.lengthM);
+              const lineTitle =
+                rugLines.length > 1
+                  ? `Rug ${index + 1} · ${rug.type || "Rug"}`
+                  : lineDims.startsWith("To be")
+                    ? rug.type
+                    : `${rug.type} · ${lineDims}`;
+              const lineAddOns = bookingAddOnLabels(rug.addOns, OPS_ADD_ON_COPY);
+              return (
+                <article
+                  key={rug.id}
+                  className="flex flex-wrap items-center gap-4 rounded-[12px] border border-[#e3e7ed] bg-white px-4 py-[18px] sm:gap-[18px] sm:px-5"
+                >
+                  {linePhoto ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={linePhoto}
+                      alt=""
+                      className="size-16 flex-none rounded-[9px] object-cover"
+                    />
+                  ) : (
+                    <div className="flex size-16 flex-none items-center justify-center rounded-[9px] bg-[#f0f2f6] text-[10px] font-bold text-[#b3b9c2]">
+                      PHOTO
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-[15px] font-bold text-[#000b49]">{lineTitle}</p>
+                    <p className="mt-[5px] text-[12.5px] text-[#9aa0a6]">
+                      {lineDims}
+                      {rugLines.length > 1 ? "" : ` · ${formatBookingCollection(booking.collectionDate, "d MMM yyyy")} · ${slotLabel(booking.collectionSlot)} · ${booking.suburb}`}
+                    </p>
+                    {rugLines.length === 1 ? (
+                      (() => {
+                        const deliveryLine = formatClientDeliveryLine(booking);
+                        return deliveryLine ? (
+                          <p className="mt-1.5 text-[12.5px] text-[#2c4fa6]">{deliveryLine}</p>
+                        ) : null;
+                      })()
+                    ) : null}
+                    {lineAddOns.length > 0 ? (
+                      <p className="mt-1.5 text-[12.5px] text-[#0a7a63]">{lineAddOns.join(" · ")}</p>
+                    ) : null}
+                    {rug.color?.trim() ? (
+                      <p className="mt-1.5 text-[12.5px] text-[#32373c]">Colour {rug.color.trim()}</p>
+                    ) : null}
+                    {rug.specialNotes?.trim() ? (
+                      <p className="mt-1.5 whitespace-pre-wrap break-words text-[12.5px] text-[#32373c]">
+                        {rug.specialNotes.trim()}
+                      </p>
+                    ) : null}
+                  </div>
+                  {rugLines.length === 1 ? (
+                    <div className="ml-auto min-w-0 text-right">
+                      {finalPrice ? (
+                        <>
+                          <span className="block text-[11px] font-extrabold text-[#0a7a63]">
+                            Final price after measurement
+                          </span>
+                          <span className="mt-1 block break-words text-[15px] font-extrabold text-[#000b49]">
+                            {finalPrice}
+                          </span>
+                          <span className="mt-1 block text-[11px] font-semibold text-[#9aa0a6]">
+                            Original estimate {estimate}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="block break-words text-[15px] font-extrabold text-[#000b49]">
+                          {estimate}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="ml-auto min-w-0 text-right text-[14px] font-extrabold text-[#000b49]">
+                      {linePriceLabel(rug)}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {rugLines.length > 1 ? (
+              <p className="px-1 text-right text-[15px] font-extrabold text-[#000b49]">
+                {finalPrice ? `Final price ${finalPrice}` : `Booking total ${estimate}`}
               </p>
-              {(() => {
-                const deliveryLine = formatClientDeliveryLine(booking);
-                return deliveryLine ? (
-                  <p className="mt-1.5 text-[12.5px] text-[#2c4fa6]">
-                    {deliveryLine}
-                  </p>
-                ) : null;
-              })()}
-              {addOns.length > 0 ? (
-                <p className="mt-1.5 text-[12.5px] text-[#0a7a63]">{addOns.join(" · ")}</p>
-              ) : null}
-            </div>
-            <div className="ml-auto min-w-0 text-right">
-              {finalPrice ? (
-                <>
-                  <span className="block text-[11px] font-extrabold text-[#0a7a63]">
-                    Final price after measurement
-                  </span>
-                  <span className="mt-1 block break-words text-[15px] font-extrabold text-[#000b49]">
-                    {finalPrice}
-                  </span>
-                  <span className="mt-1 block text-[11px] font-semibold text-[#9aa0a6]">
-                    Original estimate {estimate}
-                  </span>
-                </>
-              ) : (
-                <span className="block break-words text-[15px] font-extrabold text-[#000b49]">
-                  {estimate}
-                </span>
-              )}
-            </div>
-          </article>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -447,7 +496,20 @@ export function ClientBookingDetail({
           ) : null}
           <div className="mt-5 grid grid-cols-1 items-start gap-5 md:grid-cols-2">
           <div className="min-w-0 overflow-hidden rounded-[14px] border border-[#e3e7ed] bg-white">
-            <InvoiceRow label={`${booking.rug.type} · ${dims}`} value={headline} />
+            {rugLines.length > 1
+              ? rugLines.map((rug, index) => (
+                  <InvoiceRow
+                    key={rug.id}
+                    label={`Rug ${index + 1} · ${rug.type || "Rug"} · ${formatDimensions(rug.widthM, rug.lengthM)}`}
+                    value={linePriceLabel(rug)}
+                  />
+                ))
+              : null}
+            {rugLines.length > 1 ? (
+              <InvoiceRow label="Booking total" value={headline} />
+            ) : (
+              <InvoiceRow label={`${booking.rug.type} · ${dims}`} value={headline} />
+            )}
             {finalPrice ? (
               <InvoiceRow label="Original estimate" value={estimate} />
             ) : null}

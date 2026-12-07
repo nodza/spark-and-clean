@@ -6,6 +6,7 @@ import { netSucceededCents } from "@/lib/payments/ledger";
 import { LOYALTY_PUNCHES_PER_REWARD, LOYALTY_REWARD_VALUE_CENTS } from "@/lib/promotion/loyaltyReward";
 import { formatEmailRand } from "@/lib/email/money";
 import { formatQuoteRange } from "@/lib/priceFormat";
+import { rugNamesLabel } from "@/lib/bookingRugs";
 import { bookingAddOnLabels, OPS_ADD_ON_COPY, rugDimensionLabel } from "@/lib/techUi";
 import type { Booking } from "@/types/booking";
 import type { EmailLedgerRow, EmailTimelineStep, TransactionalEmail } from "@/lib/email/layout";
@@ -86,9 +87,8 @@ function rugSummary(booking: Booking): string {
   return [itemLabel(booking), size, addOns.join(", ")].filter(Boolean).join(" · ");
 }
 
-function itemLabel(booking: Pick<Booking, "rug">): string {
-  const type = booking.rug?.type?.trim() || "Rug";
-  return `1 rug · ${type}`;
+function itemLabel(booking: Booking): string {
+  return rugNamesLabel(booking);
 }
 
 function dayLabel(value: string | undefined, pattern: string): string {
@@ -284,7 +284,7 @@ export function deliveredEmail(
   const code = booking.promotion?.code?.trim() || booking.couponCode?.trim();
   const ledger: EmailLedgerRow[] = [
     {
-      label: `${booking.rug?.type?.trim() || "Rug"} cleaned`,
+      label: `${rugNamesLabel(booking)} cleaned`,
       value: formatEmailRand(gross),
     },
   ];

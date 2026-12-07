@@ -845,13 +845,21 @@ export default function AdminBookingDetail() {
                     <div>
                       <JobDetailLabel icon={Layers}>Rug type</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {booking.rug.type}
+                        {bookingRugs(booking).length > 1
+                          ? bookingRugs(booking)
+                              .map((rug) => rug.type?.trim() || "Rug")
+                              .join(", ")
+                          : booking.rug.type}
                       </p>
                     </div>
                     <div>
                       <JobDetailLabel icon={Sparkles}>Rug colour</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {booking.rug.color?.trim() || "Not provided"}
+                        {bookingRugs(booking).length > 1
+                          ? bookingRugs(booking)
+                              .map((rug) => rug.color?.trim() || "Not provided")
+                              .join(" · ")
+                          : booking.rug.color?.trim() || "Not provided"}
                       </p>
                     </div>
                     <div>
@@ -883,13 +891,23 @@ export default function AdminBookingDetail() {
                         Dimensions
                       </JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {rugDimensionLabel(booking.rug)}
+                        {bookingRugs(booking).length > 1
+                          ? bookingRugs(booking)
+                              .map((rug) => rugDimensionLabel(rug))
+                              .join(" · ")
+                          : rugDimensionLabel(booking.rug)}
                       </p>
                     </div>
                     <div className="min-w-0">
                       <JobDetailLabel icon={Sparkles}>Client special notes</JobDetailLabel>
                       <p className="text-body mt-[4px] whitespace-pre-wrap break-words" style={{ color: "#32373c" }}>
-                        {booking.rug.specialNotes?.trim() || "None"}
+                        {bookingRugs(booking).length > 1
+                          ? bookingRugs(booking)
+                              .map((rug, index) =>
+                                `Rug ${index + 1}: ${rug.specialNotes?.trim() || "None"}`
+                              )
+                              .join("\n")
+                          : booking.rug.specialNotes?.trim() || "None"}
                       </p>
                     </div>
                     <div>
@@ -977,6 +995,10 @@ export default function AdminBookingDetail() {
                             </p>
                             <p className="text-body mt-[2px]" style={{ color: "#32373c" }}>
                               {rug.type || "Rug"} · {rugDimensionLabel(rug)}
+                            </p>
+                            <p className="text-meta mt-[2px]" style={{ color: "#32373c" }}>
+                              {rug.color?.trim() || "Colour not provided"}
+                              {rug.specialNotes?.trim() ? ` · ${rug.specialNotes.trim()}` : ""}
                             </p>
                             <p className="text-meta mt-[2px]" style={{ color: "#32373c" }}>
                               {rug.tagCode ? `Tag ${rug.tagCode}` : "No tag yet"}

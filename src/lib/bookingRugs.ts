@@ -67,6 +67,12 @@ function readId(value: unknown, fallback: string): string {
   return fallback;
 }
 
+function readText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  return text || undefined;
+}
+
 function readAssetId(value: unknown): string | undefined {
   if (value == null || value === "") return undefined;
   const id = String(value).trim();
@@ -96,6 +102,8 @@ function lineFromSingular(
   const measuredQuote = readMeasuredQuote(source.measuredQuote);
   const photos = readPhotos(rug.photos);
   const labelPhotos = readPhotos(rug.labelPhotos);
+  const color = readText(rug.color);
+  const specialNotes = readText(rug.specialNotes);
   return {
     id,
     type: typeof rug.type === "string" ? rug.type : "",
@@ -104,6 +112,8 @@ function lineFromSingular(
     areaSqM: readArea(rug.areaSqM),
     ...(photos ? { photos } : {}),
     ...(labelPhotos ? { labelPhotos } : {}),
+    ...(color ? { color } : {}),
+    ...(specialNotes ? { specialNotes } : {}),
     addOns: rugAddOns(source.addOns),
     estimatedPriceMin: readMoney(source.estimatedPriceMin),
     estimatedPriceMax: readMoney(source.estimatedPriceMax),
@@ -125,6 +135,8 @@ function lineFromStored(value: unknown, index: number): BookingRug | null {
   const measuredQuote = readMeasuredQuote(raw.measuredQuote);
   const photos = readPhotos(raw.photos);
   const labelPhotos = readPhotos(raw.labelPhotos);
+  const color = readText(raw.color);
+  const specialNotes = readText(raw.specialNotes);
   return {
     id: readId(raw.id, `rug-${index + 1}`),
     type: typeof raw.type === "string" ? raw.type : "",
@@ -133,6 +145,8 @@ function lineFromStored(value: unknown, index: number): BookingRug | null {
     areaSqM: readArea(raw.areaSqM),
     ...(photos ? { photos } : {}),
     ...(labelPhotos ? { labelPhotos } : {}),
+    ...(color ? { color } : {}),
+    ...(specialNotes ? { specialNotes } : {}),
     addOns: rugAddOns(addOns),
     estimatedPriceMin: readMoney(raw.estimatedPriceMin),
     estimatedPriceMax: readMoney(raw.estimatedPriceMax),
@@ -164,10 +178,29 @@ export function bookingRugs(source: RugListSource): BookingRug[] {
     return [fromRug];
   }
 
+  if (stored.length > 1 && source.rug) {
+    const first = stored[0];
+    const color = first.color ?? readText(source.rug.color);
+    const specialNotes = first.specialNotes ?? readText(source.rug.specialNotes);
+    stored[0] = {
+      ...first,
+      ...(color ? { color } : {}),
+      ...(specialNotes ? { specialNotes } : {}),
+    };
+  }
+
   return stored;
 }
 
 /** Persist the singular confirm payload as a one-item rug list. */
+/** Short label for lists: "1 rug · Persian" or "3 rugs · Persian, Kilim, Wool". */
+export function rugNamesLabel(source: RugListSource): string {
+  const lines = bookingRugs(source);
+  const names = lines.map((line) => line.type?.trim() || "Rug");
+  if (names.length <= 1) return `1 rug · ${names[0] || "Rug"}`;
+  return `${names.length} rugs · ${names.join(", ")}`;
+}
+
 export function singularBookingRug(input: {
   id?: string;
   rug: Partial<RugDetails> | null | undefined;

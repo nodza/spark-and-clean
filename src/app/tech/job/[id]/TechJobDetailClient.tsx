@@ -29,7 +29,7 @@ import {
 } from "@/lib/techUi";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useBookingLiveTracking } from "@/hooks/useBookingLiveTracking";
-import type { Booking } from "@/types/booking";
+import type { Booking, BookingRug } from "@/types/booking";
 import { formatServiceAreaLabel } from "@/types/user";
 import { cn } from "@/lib/utils";
 import { telHref } from "@/lib/phone";
@@ -305,7 +305,8 @@ export function TechJobDetailClient() {
 
   const handleSavePickupDetails = async (
     rugColor: string,
-    specialNotes: string
+    specialNotes: string,
+    rugId?: string
   ) => {
     if (loadState.kind !== "ready" || fieldUpdateLock.current) {
       return "Could not save rug details. Try again.";
@@ -314,7 +315,11 @@ export function TechJobDetailClient() {
     const previous = loadState.booking;
 
     fieldUpdateLock.current = true;
-    const error = await savePickupDetails(bookingId, { rugColor, specialNotes });
+    const error = await savePickupDetails(bookingId, {
+      rugColor,
+      specialNotes,
+      rugId,
+    });
     const saved = useBookingStore
       .getState()
       .bookings.find((candidate) => candidate.id === bookingId);
@@ -488,16 +493,12 @@ function JobContent({
   ) => Promise<string | null>;
   onSavePickupDetails: (
     rugColor: string,
-    specialNotes: string
+    specialNotes: string,
+    rugId: string
   ) => Promise<string | null>;
   onBack: () => void;
 }) {
-  const [rugColor, setRugColor] = useState(booking.rug.color ?? "");
-  const [specialNotes, setSpecialNotes] = useState(
-    booking.rug.specialNotes ?? ""
-  );
   const [savingPickupDetails, setSavingPickupDetails] = useState(false);
-  const [pickupDetailsError, setPickupDetailsError] = useState<string | null>(null);
 
   const phone = booking.customer.phone?.trim() ?? "";
   const phoneHref = phone ? telHref(phone) : null;
@@ -516,18 +517,12 @@ function JobContent({
   const canEditPickupDetails =
     isVanCollectStatus(booking.status) && pendingStatus !== "COLLECTED";
 
-  async function submitPickupDetails() {
-    if (busy) return;
+  async function saveRugDetails(rugColor: string, specialNotes: string, rugId: string) {
+    if (busy) return "Could not save rug details. Try again.";
     setSavingPickupDetails(true);
-    setPickupDetailsError(null);
-    const error = await onSavePickupDetails(rugColor, specialNotes);
+    const error = await onSavePickupDetails(rugColor, specialNotes, rugId);
     setSavingPickupDetails(false);
-    if (error) {
-      setPickupDetailsError(error);
-      toast.error(error);
-      return;
-    }
-    toast.success("Rug details saved.");
+    return error;
   }
 
   function submitCollect() {
@@ -761,6 +756,13 @@ function JobContent({
                   labelPhotos={lineLabels}
                 />
               </div>
+              <RugPickupFields
+                rug={rug}
+                canEdit={canEditPickupDetails}
+                busy={busy}
+                saving={savingPickupDetails}
+                onSave={saveRugDetails}
+              />
               {hasRugTagCode(rug.tagCode) ? (
                 <p className="mt-3 text-xs font-bold text-[#0a7a63]">
                   Tag {rug.tagCode}
@@ -769,60 +771,6 @@ function JobContent({
             </div>
           );
         })}
-      </div>
-      <div className="mt-3 rounded-xl border border-[#e3e7ed] bg-white px-[15px] py-3.5">
-        <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
-          COLOUR AND CLIENT NOTES
-        </div>
-        {canEditPickupDetails ? (
-          <div className="mt-2 space-y-3">
-            <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
-              <span>Rug colour</span>
-              <input
-                value={rugColor}
-                maxLength={120}
-                onChange={(event) => setRugColor(event.target.value)}
-                className="h-10 w-full rounded-md border border-[#d7dce3] bg-white px-3 text-sm font-normal text-[#20252a] outline-none focus:border-[#0a7a63] focus:ring-2 focus:ring-[#0a7a63]/15"
-              />
-            </label>
-            <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
-              <span>Special notes from client</span>
-              <Textarea
-                value={specialNotes}
-                maxLength={1000}
-                rows={3}
-                onChange={(event) => setSpecialNotes(event.target.value)}
-                className="text-sm font-normal"
-              />
-            </label>
-            {pickupDetailsError ? (
-              <p role="alert" className="text-xs font-semibold text-[#b33232]">
-                {pickupDetailsError}
-              </p>
-            ) : null}
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => void submitPickupDetails()}
-            >
-              {savingPickupDetails ? "Saving…" : "Save rug details"}
-            </Button>
-          </div>
-        ) : (
-          <dl className="mt-2 space-y-2 text-sm text-[#32373c]">
-            <div>
-              <dt className="text-xs text-[#9aa0a6]">Rug colour</dt>
-              <dd>{booking.rug.color?.trim() || "Not provided"}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[#9aa0a6]">Special notes</dt>
-              <dd className="whitespace-pre-wrap">
-                {booking.rug.specialNotes?.trim() || "None"}
-              </dd>
-            </div>
-          </dl>
-        )}
       </div>
       <p className="mb-2.5 mt-[22px] text-[10.5px] font-extrabold tracking-[0.13em] text-[#9aa0a6]">
         FIELD MESSAGES
@@ -867,5 +815,84 @@ function JobContent({
       </div>
       </div>
     </TechAppShell>
+  );
+}
+
+function RugPickupFields({
+  rug,
+  canEdit,
+  busy,
+  saving,
+  onSave,
+}: {
+  rug: BookingRug;
+  canEdit: boolean;
+  busy: boolean;
+  saving: boolean;
+  onSave: (color: string, notes: string, rugId: string) => Promise<string | null>;
+}) {
+  const [color, setColor] = useState(rug.color ?? "");
+  const [notes, setNotes] = useState(rug.specialNotes ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setError(null);
+    const message = await onSave(color, notes, rug.id);
+    if (message) {
+      setError(message);
+      toast.error(message);
+      return;
+    }
+    toast.success("Rug details saved.");
+  }
+
+  return (
+    <div className="mt-3">
+      <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
+        COLOUR AND CLIENT NOTES
+      </div>
+      {canEdit ? (
+        <div className="mt-2 space-y-3">
+          <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
+            <span>Rug colour</span>
+            <input
+              value={color}
+              maxLength={120}
+              onChange={(event) => setColor(event.target.value)}
+              className="h-10 w-full rounded-md border border-[#d7dce3] bg-white px-3 text-sm font-normal text-[#20252a] outline-none focus:border-[#0a7a63] focus:ring-2 focus:ring-[#0a7a63]/15"
+            />
+          </label>
+          <label className="block space-y-1 text-xs font-semibold text-[#6b7280]">
+            <span>Special notes from client</span>
+            <Textarea
+              value={notes}
+              maxLength={1000}
+              rows={3}
+              onChange={(event) => setNotes(event.target.value)}
+              className="text-sm font-normal"
+            />
+          </label>
+          {error ? (
+            <p role="alert" className="text-xs font-semibold text-[#b33232]">
+              {error}
+            </p>
+          ) : null}
+          <Button type="button" size="sm" disabled={busy} onClick={() => void submit()}>
+            {saving ? "Saving…" : "Save rug details"}
+          </Button>
+        </div>
+      ) : (
+        <dl className="mt-2 space-y-2 text-sm text-[#32373c]">
+          <div>
+            <dt className="text-xs text-[#9aa0a6]">Rug colour</dt>
+            <dd>{rug.color?.trim() || "Not provided"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#9aa0a6]">Special notes</dt>
+            <dd className="whitespace-pre-wrap">{rug.specialNotes?.trim() || "None"}</dd>
+          </div>
+        </dl>
+      )}
+    </div>
   );
 }

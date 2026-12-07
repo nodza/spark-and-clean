@@ -12,6 +12,7 @@ import { useRequireClientAuth } from "@/hooks/useRequireClientAuth";
 import { useBookingsLiveList } from "@/hooks/useBookingsLiveList";
 import { formatClientDeliveryLine } from "@/lib/deliverySchedule";
 import { formatBookingCollection } from "@/lib/localCalendarDate";
+import { rugNamesLabel } from "@/lib/bookingRugs";
 import { amountDueCentsForBooking, balanceAmountCents } from "@/lib/payments/deposit";
 import { cn } from "@/lib/utils";
 
@@ -41,8 +42,7 @@ function slotWindow(slot: Booking["collectionSlot"]) {
 }
 
 function rugTitle(booking: Booking) {
-  const type = booking.rug.type?.trim() || "Rug";
-  return `1 rug · ${type}`;
+  return rugNamesLabel(booking);
 }
 
 function statusChip(status: BookingStatus): { label: string; className: string } {

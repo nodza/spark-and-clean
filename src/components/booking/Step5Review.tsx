@@ -141,6 +141,10 @@ export function Step5Review({
                       ? `${rug.widthM}m × ${rug.lengthM}m`
                       : "Pending (Measured by Driver on Pickup)"}
                   </Detail>
+                  <Detail label="Colour">{rug.color.trim() || "Not provided"}</Detail>
+                  <Detail label="Special notes">
+                    {rug.specialNotes.trim() || "None"}
+                  </Detail>
                   <Detail label="Add-ons">{addOnLabel}</Detail>
                   <Detail label="Photos">
                     {rug.photos.length || rug.labelPhotos.length
@@ -160,6 +164,9 @@ export function Step5Review({
                 : "Pending (Measured by Driver on Pickup)"}
             </Detail>
             <Detail label="Colour">{data.rug?.color?.trim() || "Not provided"}</Detail>
+            <Detail label="Special notes">
+              {data.rug?.specialNotes?.trim() || "None"}
+            </Detail>
             <Detail label="Label Photo">
               {data.rug?.labelPhotos?.length ? "Provided" : "None provided"}
             </Detail>
@@ -170,17 +177,6 @@ export function Step5Review({
             </Detail>
           </dl>
         )}
-        <div className="mt-4 border-t pt-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Colour and special notes
-          </p>
-          <p className="mt-1.5 text-[15px] font-medium leading-snug text-foreground">
-            {data.rug?.color?.trim() || "Colour not provided"}
-          </p>
-          <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] font-medium leading-snug text-foreground">
-            {data.rug?.specialNotes?.trim() || "None"}
-          </p>
-        </div>
       </section>
 
       <section className="rounded-xl border bg-card p-4 shadow-sm">

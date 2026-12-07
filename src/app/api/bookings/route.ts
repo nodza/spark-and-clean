@@ -269,6 +269,8 @@ export async function POST(request: Request) {
             areaSqM: priced?.areaSqM ?? 0,
             photos: line.photos,
             labelPhotos: line.labelPhotos,
+            ...(line.color ? { color: line.color } : {}),
+            ...(line.specialNotes ? { specialNotes: line.specialNotes } : {}),
           },
           addOns: line.addOns,
           estimatedPriceMin: priced?.estimatedPriceMin ?? 0,
@@ -284,6 +286,8 @@ export async function POST(request: Request) {
         areaSqM: first.areaSqM,
         photos: first.photos ?? [],
         labelPhotos: first.labelPhotos ?? [],
+        ...(first.color ? { color: first.color } : {}),
+        ...(first.specialNotes ? { specialNotes: first.specialNotes } : {}),
       };
       payload.rugs = lines;
     } else if (

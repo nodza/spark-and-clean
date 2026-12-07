@@ -122,7 +122,7 @@ class BookingService {
 
   async savePickupDetails(
     id: string,
-    details: { rugColor: string; specialNotes: string }
+    details: { rugColor: string; specialNotes: string; rugId?: string }
   ): Promise<Booking> {
     const res = await fetch(`/api/bookings/${id}`, {
       method: "PATCH",

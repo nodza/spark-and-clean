@@ -12,6 +12,7 @@ import {
 import type { OpsAlert } from "@/types/opsAlert";
 import { formatBookingCollection } from "@/lib/localCalendarDate";
 import { isUnassignedDriver } from "@/lib/bookingAttention";
+import { rugNamesLabel } from "@/lib/bookingRugs";
 import { formatAssignedDriverLine } from "@/lib/vehicle";
 import type { Driver } from "@/types/booking";
 
@@ -351,7 +352,7 @@ export default function AdminDashboard() {
                             {job.customer.name}
                           </div>
                           <div className="text-meta mt-[3px] truncate" style={{ color: "#9aa0a6" }}>
-                            {job.suburb} · {job.rug.type}
+                            {job.suburb} · {rugNamesLabel(job)}
                           </div>
                         </div>
                         <Badge variant={meta.variant} className="flex-none">{meta.tag}</Badge>

@@ -62,6 +62,8 @@ function submittedRugs(rugs: WizardRug[]): BookingRug[] {
     areaSqM: rug.areaSqM,
     photos: rug.photos,
     labelPhotos: rug.labelPhotos,
+    ...(rug.color.trim() ? { color: rug.color.trim() } : {}),
+    ...(rug.specialNotes.trim() ? { specialNotes: rug.specialNotes.trim() } : {}),
     addOns: rug.addOns,
     estimatedPriceMin: quote.lines[index]?.totalMin ?? 0,
     estimatedPriceMax: quote.lines[index]?.totalMax ?? 0,

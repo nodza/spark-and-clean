@@ -16,6 +16,7 @@ export type FieldSizeUpdate = {
 export type PickupDetailsUpdate = {
   rugColor: string;
   specialNotes: string;
+  rugId?: string;
 };
 
 interface BookingState {
@@ -285,11 +286,23 @@ export const useBookingStore = create<BookingState>((set, get) => ({
         booking.id === id
           ? {
               ...booking,
-              rug: {
-                ...booking.rug,
-                color: details.rugColor,
-                specialNotes: details.specialNotes,
-              },
+              rug:
+                !details.rugId || booking.rugs?.[0]?.id === details.rugId || !booking.rugs?.length
+                  ? {
+                      ...booking.rug,
+                      color: details.rugColor,
+                      specialNotes: details.specialNotes,
+                    }
+                  : booking.rug,
+              rugs: booking.rugs?.map((line) =>
+                !details.rugId || line.id === details.rugId
+                  ? {
+                      ...line,
+                      color: details.rugColor,
+                      specialNotes: details.specialNotes,
+                    }
+                  : line
+              ),
             }
           : booking
       ),

@@ -187,7 +187,14 @@ export function paymentBadgeClass(status: PaymentStatus | string): string {
 }
 
 export function rugSummary(booking: Booking): string {
-  return `${booking.suburb} · ${booking.rug.type} · ${rugDimensionLabel(booking.rug)}`;
+  const lines = booking.rugs && booking.rugs.length > 1 ? booking.rugs : null;
+  if (!lines) {
+    return `${booking.suburb} · ${booking.rug.type} · ${rugDimensionLabel(booking.rug)}`;
+  }
+  const rugs = lines
+    .map((line) => `${line.type?.trim() || "Rug"} · ${rugDimensionLabel(line)}`)
+    .join(", ");
+  return `${booking.suburb} · ${rugs}`;
 }
 
 const SLOT_ORDER = { MORNING: 0, AFTERNOON: 1 } as const;

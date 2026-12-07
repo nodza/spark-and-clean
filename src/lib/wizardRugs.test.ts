@@ -11,6 +11,8 @@ function rug(overrides: Partial<WizardRug>): WizardRug {
     areaSqM: 6,
     photos: [],
     labelPhotos: [],
+    color: "",
+    specialNotes: "",
     addOns: { odourRemoval: false, stainProtection: false },
     ...overrides,
   };

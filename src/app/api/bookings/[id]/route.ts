@@ -346,26 +346,45 @@ export async function PATCH(request: Request, { params }: Params) {
     const $unset: Record<string, ""> = {};
 
     if (wantsPickupDetails) {
-      if (Object.prototype.hasOwnProperty.call(body, "rugColor")) {
-        if (
-          typeof body.rugColor !== "string" ||
-          body.rugColor.length > MAX_RUG_COLOR_LEN
-        ) {
-          return NextResponse.json({ error: "Invalid rug color" }, { status: 400 });
-        }
-        $set["rug.color"] = body.rugColor.trim();
+      const hasColor = Object.prototype.hasOwnProperty.call(body, "rugColor");
+      const hasNotes = Object.prototype.hasOwnProperty.call(body, "specialNotes");
+      if (hasColor && (typeof body.rugColor !== "string" || body.rugColor.length > MAX_RUG_COLOR_LEN)) {
+        return NextResponse.json({ error: "Invalid rug color" }, { status: 400 });
       }
-      if (Object.prototype.hasOwnProperty.call(body, "specialNotes")) {
-        if (
-          typeof body.specialNotes !== "string" ||
-          body.specialNotes.length > MAX_RUG_SPECIAL_NOTES_LEN
-        ) {
-          return NextResponse.json(
-            { error: "Special notes must be 1000 characters or fewer." },
-            { status: 400 }
-          );
-        }
-        $set["rug.specialNotes"] = body.specialNotes.trim();
+      if (
+        hasNotes &&
+        (typeof body.specialNotes !== "string" ||
+          body.specialNotes.length > MAX_RUG_SPECIAL_NOTES_LEN)
+      ) {
+        return NextResponse.json(
+          { error: "Special notes must be 1000 characters or fewer." },
+          { status: 400 }
+        );
+      }
+      const requestedRugId = typeof body.rugId === "string" ? body.rugId.trim() : "";
+      const targetId = requestedRugId || (rugLines.length === 1 ? rugLines[0]?.id : "");
+      if (!targetId) {
+        return NextResponse.json({ error: "Choose which rug to update." }, { status: 400 });
+      }
+      const rugIndex = rugLines.findIndex((line) => line.id === targetId);
+      if (rugIndex < 0) {
+        return NextResponse.json({ error: "That rug is not on this booking." }, { status: 400 });
+      }
+      const color = hasColor ? body.rugColor.trim() : undefined;
+      const notes = hasNotes ? body.specialNotes.trim() : undefined;
+      const nextLines = rugLines.map((line, index) =>
+        index === rugIndex
+          ? {
+              ...line,
+              ...(color !== undefined ? { color } : {}),
+              ...(notes !== undefined ? { specialNotes: notes } : {}),
+            }
+          : line
+      );
+      $set.rugs = nextLines;
+      if (rugIndex === 0) {
+        if (color !== undefined) $set["rug.color"] = color;
+        if (notes !== undefined) $set["rug.specialNotes"] = notes;
       }
     }
 

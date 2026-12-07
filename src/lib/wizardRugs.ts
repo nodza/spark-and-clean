@@ -10,6 +10,8 @@ export type WizardRug = {
   areaSqM: number;
   photos: string[];
   labelPhotos: string[];
+  color: string;
+  specialNotes: string;
   addOns: RugAddOns;
 };
 
@@ -30,6 +32,8 @@ export function emptyWizardRug(): WizardRug {
     areaSqM: 0,
     photos: [],
     labelPhotos: [],
+    color: "",
+    specialNotes: "",
     addOns: { odourRemoval: false, stainProtection: false },
   };
 }
@@ -42,6 +46,8 @@ export function wizardRugDetails(rug: WizardRug): RugDetails {
     areaSqM: rug.areaSqM,
     photos: rug.photos,
     labelPhotos: rug.labelPhotos,
+    ...(rug.color.trim() ? { color: rug.color.trim() } : {}),
+    ...(rug.specialNotes.trim() ? { specialNotes: rug.specialNotes.trim() } : {}),
   };
 }
 
@@ -62,6 +68,8 @@ export function patchWizardRug(
     }
     if (Array.isArray(patch.rug.photos)) next.photos = patch.rug.photos;
     if (Array.isArray(patch.rug.labelPhotos)) next.labelPhotos = patch.rug.labelPhotos;
+    if (typeof patch.rug.color === "string") next.color = patch.rug.color;
+    if (typeof patch.rug.specialNotes === "string") next.specialNotes = patch.rug.specialNotes;
   }
   if (patch.addOns) {
     next.addOns = {
