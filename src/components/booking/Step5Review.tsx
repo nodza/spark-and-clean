@@ -177,12 +177,12 @@ export function Step5Review({
   });
   const feeName =
     collectionFee.trips >= 2
-      ? "Collection and delivery"
+      ? "Collection and delivery fee"
       : collectionFee.feeRand <= 0
         ? "Driver fee"
         : dropoff
-          ? "Delivery"
-          : "Collection";
+          ? "Delivery fee"
+          : "Collection fee";
   const quote = buildReviewEstimate({
     lines: rugLines.map((line) => ({
       totalMin: line.totalMin,
