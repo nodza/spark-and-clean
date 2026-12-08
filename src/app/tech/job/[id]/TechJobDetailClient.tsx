@@ -280,8 +280,8 @@ export function TechJobDetailClient() {
 
     toast.success(
       newStatus === "COLLECTED"
-        ? "Marked collected — status saved"
-        : "Marked delivered — status saved"
+        ? "Marked as collected"
+        : "Marked as delivered"
     );
     router.push("/tech/dashboard");
     return null;
