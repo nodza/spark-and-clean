@@ -82,6 +82,26 @@ const FieldMessageSchema = new Schema(
   { _id: false }
 );
 
+const CollectionConfirmationSchema = new Schema(
+  {
+    signatureKey: { type: String, required: true },
+    driverName: { type: String, required: true, trim: true },
+    confirmedAt: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+const DeliveryConfirmationSchema = new Schema(
+  {
+    confirmed: { type: Boolean, required: true },
+    clientName: { type: String, required: true, trim: true },
+    signatureKey: { type: String, required: true },
+    confirmedAt: { type: String, required: true },
+    comments: { type: String, trim: true, maxlength: 1000, default: "" },
+  },
+  { _id: false }
+);
+
 const AddOnsSchema = new Schema(
   {
     odourRemoval: { type: Boolean, default: false },
@@ -116,6 +136,12 @@ const BookingRugSchema = new Schema(
   {
     id: { type: String, required: true, trim: true },
     type: { type: String, required: true, trim: true },
+    color: { type: String, trim: true, maxlength: MAX_RUG_COLOR_LEN },
+    specialNotes: {
+      type: String,
+      trim: true,
+      maxlength: MAX_RUG_SPECIAL_NOTES_LEN,
+    },
     widthM: { type: Number, default: null },
     lengthM: { type: Number, default: null },
     areaSqM: { type: Number, required: true, min: 0 },
@@ -262,6 +288,9 @@ const BookingSchema = new Schema(
     fieldMessages: { type: [FieldMessageSchema], default: [] },
     /** When the assigned driver last opened the field thread (inbox unread). */
     fieldThreadReadAt: { type: String, default: null },
+    /** Private S3 signature evidence; response URLs are signed for full admins only. */
+    collectionConfirmation: { type: CollectionConfirmationSchema },
+    deliveryConfirmation: { type: DeliveryConfirmationSchema },
     createdAt: { type: String, required: true },
   },
   {

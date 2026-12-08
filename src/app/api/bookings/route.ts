@@ -235,6 +235,9 @@ export async function POST(request: Request) {
     delete rest.notes;
     delete rest.fieldMessages;
     delete rest.fieldThreadReadAt;
+    delete rest.status;
+    delete rest.collectionConfirmation;
+    delete rest.deliveryConfirmation;
     delete rest.couponHoldId;
     delete rest.promotion;
     delete rest.paymentStatus;
@@ -248,6 +251,7 @@ export async function POST(request: Request) {
       ...rest,
       id,
       createdAt: body.createdAt || new Date().toISOString(),
+      status: "BOOKED",
       paymentStatus: "UNPAID",
       estimatedPriceMin: quoted.estimatedPriceMin,
       estimatedPriceMax: quoted.estimatedPriceMax,
@@ -264,6 +268,8 @@ export async function POST(request: Request) {
           id: line.id,
           rug: {
             type: line.type,
+            color: line.color,
+            specialNotes: line.specialNotes,
             widthM: line.widthM,
             lengthM: line.lengthM,
             areaSqM: priced?.areaSqM ?? 0,
@@ -281,6 +287,8 @@ export async function POST(request: Request) {
       payload.addOns = first.addOns;
       payload.rug = {
         type: first.type,
+        ...(first.color ? { color: first.color } : {}),
+        ...(first.specialNotes ? { specialNotes: first.specialNotes } : {}),
         widthM: first.widthM,
         lengthM: first.lengthM,
         areaSqM: first.areaSqM,

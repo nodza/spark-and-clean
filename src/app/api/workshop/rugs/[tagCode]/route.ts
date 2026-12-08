@@ -60,6 +60,9 @@ async function findCurrentTaggedBooking(tagCode: string) {
     rug: 1,
     rugs: 1,
     addOns: 1,
+    estimatedPriceMin: 1,
+    estimatedPriceMax: 1,
+    measuredQuote: 1,
     notes: 1,
     deactivatedAt: 1,
   } as const;
@@ -115,21 +118,25 @@ export async function GET(_request: Request, { params }: Params) {
           .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
       : [];
 
-    const matched =
-      bookingRugs(booking).find(
-        (line) => line.tagCode?.trim().toUpperCase() === tagCode
-      ) ?? bookingRugs(booking)[0];
+    const lines = bookingRugs(
+      booking as Parameters<typeof bookingRugs>[0]
+    );
+    const line =
+      lines.find(
+        (rug) => rug.tagCode?.trim().toUpperCase() === tagCode
+      ) ?? lines[0];
+
     return NextResponse.json({
       rug: {
         bookingId: booking.id,
         tagCode,
-        type: matched?.type || booking.rug.type,
-        color: matched?.color ?? booking.rug.color ?? "",
-        specialNotes: matched?.specialNotes ?? booking.rug.specialNotes ?? "",
-        widthM: matched?.widthM ?? booking.rug.widthM ?? null,
-        lengthM: matched?.lengthM ?? booking.rug.lengthM ?? null,
-        areaSqM: matched?.areaSqM ?? booking.rug.areaSqM ?? null,
-        addOns: matched?.addOns ?? booking.addOns ?? {},
+        type: line?.type || booking.rug.type,
+        color: line?.color ?? booking.rug.color ?? "",
+        specialNotes: line?.specialNotes ?? booking.rug.specialNotes ?? "",
+        widthM: line?.widthM ?? booking.rug.widthM ?? null,
+        lengthM: line?.lengthM ?? booking.rug.lengthM ?? null,
+        areaSqM: line?.areaSqM ?? booking.rug.areaSqM ?? null,
+        addOns: line?.addOns ?? booking.addOns ?? {},
         notes,
       },
       activity: activity.map((entry) =>

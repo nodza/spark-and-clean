@@ -189,6 +189,40 @@ function RugPhotoCard({
   );
 }
 
+function SignatureEvidenceCard({
+  title,
+  signatureUrl,
+  details,
+}: {
+  title: string;
+  signatureUrl?: string;
+  details: ReactNode;
+}) {
+  return (
+    <div className="ds-card">
+      <div className="text-card-title" style={{ color: "#000b49" }}>
+        {title}
+      </div>
+      <div className="mt-[10px] text-body" style={{ color: "#32373c" }}>
+        {details}
+      </div>
+      {signatureUrl ? (
+        <div className="mt-[14px]">
+          <RugPhotoGallery
+            title={title}
+            label="Client signature"
+            photos={[signatureUrl]}
+          />
+        </div>
+      ) : (
+        <p className="text-meta mt-[8px]" style={{ color: "#9aa0a6" }}>
+          No signature recorded
+        </p>
+      )}
+    </div>
+  );
+}
+
 function formatCollectionLong(value: string) {
   return formatBookingCollection(value, "PPP");
 }
@@ -484,26 +518,41 @@ export default function AdminBookingDetail() {
         .join("\n")
     : null;
 
+  const hasBooking = Boolean(booking);
+  const bookingId = booking?.id;
+  const deliveryDateValue = booking?.deliveryDate;
+  const deliverySlotValue = booking?.deliverySlot;
+  const deliveryDriverIdValue = booking?.deliveryDriverId;
+  const assignedDriverIdValue = booking?.assignedDriverId;
+  const bookingStatus = booking?.status;
+
   useEffect(() => {
-    if (!booking) return;
-    if (hasDeliverySchedule(booking)) {
-      setDeliveryDate(bookingCalendarDate(booking.deliveryDate!) ?? "");
+    if (!hasBooking) return;
+    const schedule = {
+      deliveryDate: deliveryDateValue,
+      deliverySlot: deliverySlotValue,
+      deliveryDriverId: deliveryDriverIdValue,
+      assignedDriverId: assignedDriverIdValue,
+    };
+    if (hasDeliverySchedule(schedule)) {
+      setDeliveryDate(bookingCalendarDate(deliveryDateValue!) ?? "");
       setDeliverySlot(
-        booking.deliverySlot === "AFTERNOON" ? "AFTERNOON" : "MORNING"
+        deliverySlotValue === "AFTERNOON" ? "AFTERNOON" : "MORNING"
       );
-      setDeliveryDriverId(effectiveDeliveryDriverId(booking) || "unassigned");
+      setDeliveryDriverId(effectiveDeliveryDriverId(schedule) || "unassigned");
       return;
     }
     setDeliveryDate(localCalendarDate());
     setDeliverySlot("MORNING");
-    setDeliveryDriverId(booking.assignedDriverId || "unassigned");
+    setDeliveryDriverId(assignedDriverIdValue || "unassigned");
   }, [
-    booking?.id,
-    booking?.deliveryDate,
-    booking?.deliverySlot,
-    booking?.deliveryDriverId,
-    booking?.assignedDriverId,
-    booking?.status,
+    hasBooking,
+    bookingId,
+    deliveryDateValue,
+    deliverySlotValue,
+    deliveryDriverIdValue,
+    assignedDriverIdValue,
+    bookingStatus,
   ]);
 
   useEffect(() => {
@@ -850,7 +899,7 @@ export default function AdminBookingDetail() {
                           {rugLines.length} rugs
                         </p>
                         <p className="text-meta mt-[2px]" style={{ color: "#9aa0a6" }}>
-                          Type, size, colour, and notes are on each rug below.
+                          Type, size, colour, and notes for each rug are listed below.
                         </p>
                       </div>
                     ) : (
@@ -879,10 +928,19 @@ export default function AdminBookingDetail() {
                                       row.id === next.id
                                         ? {
                                             ...next,
-                                            dayVehicles: row.dayVehicles ?? next.dayVehicles,
+                                            dayVehicles:
+                                              row.dayVehicles ?? next.dayVehicles,
                                             standingVehicle:
-                                              row.standingVehicle ?? next.standingVehicle,
-                                            technician: row.technician ?? next.technician,
+                                              row.standingVehicle ??
+                                              next.standingVehicle,
+                                            technician:
+                                              row.technician ?? next.technician,
+                                            collectionConfirmation:
+                                              next.collectionConfirmation ??
+                                              row.collectionConfirmation,
+                                            deliveryConfirmation:
+                                              next.deliveryConfirmation ??
+                                              row.deliveryConfirmation,
                                           }
                                         : row
                                     ),
@@ -898,8 +956,13 @@ export default function AdminBookingDetail() {
                           </p>
                         </div>
                         <div className="min-w-0">
-                          <JobDetailLabel icon={Sparkles}>Client special notes</JobDetailLabel>
-                          <p className="text-body mt-[4px] whitespace-pre-wrap break-words" style={{ color: "#32373c" }}>
+                          <JobDetailLabel icon={Sparkles}>
+                            Client special notes
+                          </JobDetailLabel>
+                          <p
+                            className="text-body mt-[4px] whitespace-pre-wrap break-words"
+                            style={{ color: "#32373c" }}
+                          >
                             {booking.rug.specialNotes?.trim() || "None"}
                           </p>
                         </div>
@@ -954,22 +1017,22 @@ export default function AdminBookingDetail() {
                     </p>
                   </div>
                   {rugLines.length > 1 ? null : (
-                  <div className="mt-[16px]">
-                    <JobDetailLabel icon={Sparkles}>Add-ons</JobDetailLabel>
-                    <div className="mt-[8px] flex flex-wrap gap-[8px]">
-                      {addOnLabels(booking).length === 0 ? (
-                        <span className="text-meta" style={{ color: "#9aa0a6" }}>
-                          None
-                        </span>
-                      ) : (
-                        addOnLabels(booking).map((label) => (
-                          <Badge key={label} variant="outline">
-                            {label}
-                          </Badge>
-                        ))
-                      )}
+                    <div className="mt-[16px]">
+                      <JobDetailLabel icon={Sparkles}>Add-ons</JobDetailLabel>
+                      <div className="mt-[8px] flex flex-wrap gap-[8px]">
+                        {addOnLabels(booking).length === 0 ? (
+                          <span className="text-meta" style={{ color: "#9aa0a6" }}>
+                            None
+                          </span>
+                        ) : (
+                          addOnLabels(booking).map((label) => (
+                            <Badge key={label} variant="outline">
+                              {label}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
                     </div>
-                  </div>
                   )}
                   {booking.couponCode || booking.promotion?.code ? (
                     <div className="mt-[16px]">
@@ -994,19 +1057,23 @@ export default function AdminBookingDetail() {
                               {rug.type || "Rug"} · {rugDimensionLabel(rug)}
                             </p>
                             <p className="text-meta mt-[6px]" style={{ color: "#32373c" }}>
-                              {rug.color?.trim() || "Colour not provided"}
-                            </p>
-                            {rug.specialNotes?.trim() ? (
-                              <p className="text-meta mt-[4px] whitespace-pre-wrap break-words" style={{ color: "#32373c" }}>
-                                {rug.specialNotes.trim()}
-                              </p>
-                            ) : null}
-                            <p className="text-meta mt-[6px]" style={{ color: "#6b7280" }}>
+                              {rug.color?.trim()
+                                ? `Colour ${rug.color.trim()}`
+                                : "Colour not provided"}
+                              {" · "}
                               {rug.tagCode ? `Tag ${rug.tagCode}` : "No tag yet"}
                               {bookingAddOnLabels(rug.addOns, OPS_ADD_ON_COPY).length > 0
                                 ? ` · ${bookingAddOnLabels(rug.addOns, OPS_ADD_ON_COPY).join(", ")}`
                                 : ""}
                             </p>
+                            {rug.specialNotes?.trim() ? (
+                              <p
+                                className="text-meta mt-[4px] whitespace-pre-wrap break-words"
+                                style={{ color: "#6b7280" }}
+                              >
+                                Notes: {rug.specialNotes.trim()}
+                              </p>
+                            ) : null}
                           </div>
                           {lines.length > 1 ? (
                           <MeasuredSizeEditor
@@ -1023,6 +1090,12 @@ export default function AdminBookingDetail() {
                                         standingVehicle:
                                           row.standingVehicle ?? next.standingVehicle,
                                         technician: row.technician ?? next.technician,
+                                        collectionConfirmation:
+                                          next.collectionConfirmation ??
+                                          row.collectionConfirmation,
+                                        deliveryConfirmation:
+                                          next.deliveryConfirmation ??
+                                          row.deliveryConfirmation,
                                       }
                                     : row
                                 ),
@@ -1067,6 +1140,50 @@ export default function AdminBookingDetail() {
                     <RugPhotoCard title="Label photos" photos={booking.rug.labelPhotos} />
                   </>
                 )}
+                <SignatureEvidenceCard
+                  title="Collection confirmation"
+                  signatureUrl={booking.collectionConfirmation?.signatureUrl}
+                  details={
+                    booking.collectionConfirmation ? (
+                      <>
+                        <p>
+                          Driver:{" "}
+                          {booking.collectionConfirmation.driverName || "Not recorded"}
+                        </p>
+                        <p className="text-meta mt-1" style={{ color: "#6b7280" }}>
+                          Signed: {formatNoteTime(booking.collectionConfirmation.signedAt)}
+                        </p>
+                      </>
+                    ) : (
+                      "No client collection confirmation on file."
+                    )
+                  }
+                />
+                <SignatureEvidenceCard
+                  title="Delivery confirmation"
+                  signatureUrl={booking.deliveryConfirmation?.signatureUrl}
+                  details={
+                    booking.deliveryConfirmation ? (
+                      <>
+                        <p>
+                          Client confirmed clean and satisfactory return:{" "}
+                          {booking.deliveryConfirmation.confirmed ? "Yes" : "No"}
+                        </p>
+                        <p className="mt-1">
+                          Client: {booking.deliveryConfirmation.clientName || "Not recorded"}
+                        </p>
+                        <p className="text-meta mt-1" style={{ color: "#6b7280" }}>
+                          Date: {formatNoteTime(booking.deliveryConfirmation.confirmedAt)}
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap">
+                          Comments: {booking.deliveryConfirmation.comments || "None"}
+                        </p>
+                      </>
+                    ) : (
+                      "No client delivery confirmation on file."
+                    )
+                  }
+                />
 
                 <div className="ds-card">
                   <div className="text-card-title" style={{ color: "#000b49" }}>

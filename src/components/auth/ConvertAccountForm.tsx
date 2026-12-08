@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -40,10 +40,11 @@ export function ConvertAccountForm({
   const [name, setName] = useState(defaultName);
   const [phone, setPhone] = useState(defaultPhone);
   const [email, setEmail] = useState(defaultEmail);
-
-  useEffect(() => {
-    setEmail((current) => (current.trim() ? current : defaultEmail));
-  }, [defaultEmail]);
+  const [appliedDefaultEmail, setAppliedDefaultEmail] = useState(defaultEmail);
+  if (defaultEmail !== appliedDefaultEmail) {
+    setAppliedDefaultEmail(defaultEmail);
+    if (!email.trim()) setEmail(defaultEmail);
+  }
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);

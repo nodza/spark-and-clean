@@ -27,10 +27,11 @@ function AdminLoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { locked, remainingLabel, startLock } = useSignInLock();
-
-  useEffect(() => {
+  const [appliedEmailQuery, setAppliedEmailQuery] = useState(emailFromQuery);
+  if (emailFromQuery !== appliedEmailQuery) {
+    setAppliedEmailQuery(emailFromQuery);
     if (emailFromQuery) setEmail(emailFromQuery);
-  }, [emailFromQuery]);
+  }
 
   useEffect(() => {
     if (ready && user?.role === "admin") {

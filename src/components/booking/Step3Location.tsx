@@ -82,7 +82,6 @@ export const Step3Location = forwardRef<Step3LocationHandle, StepProps>(
   ) {
   const customer = data.customer || { id: "", name: "", email: "", phone: "" };
   const dataRef = useRef(data);
-  dataRef.current = data;
   const manualRef = useRef(false);
   const [latInput, setLatInput] = useState(
     data.coordinates?.lat != null ? String(data.coordinates.lat) : ""
@@ -92,8 +91,20 @@ export const Step3Location = forwardRef<Step3LocationHandle, StepProps>(
   );
   const latRef = useRef(latInput);
   const lngRef = useRef(lngInput);
-  latRef.current = latInput;
-  lngRef.current = lngInput;
+  const latFromProps =
+    data.coordinates?.lat != null ? String(data.coordinates.lat) : "";
+  const lngFromProps =
+    data.coordinates?.lng != null ? String(data.coordinates.lng) : "";
+  const [latProp, setLatProp] = useState(latFromProps);
+  const [lngProp, setLngProp] = useState(lngFromProps);
+  if (latFromProps !== latProp) {
+    setLatProp(latFromProps);
+    setLatInput(latFromProps);
+  }
+  if (lngFromProps !== lngProp) {
+    setLngProp(lngFromProps);
+    setLngInput(lngFromProps);
+  }
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [searchConnected, setSearchConnected] = useState<boolean | null>(null);
   const [pinStatus, setPinStatus] = useState<"idle" | "pinned" | "approximate">(
@@ -101,13 +112,10 @@ export const Step3Location = forwardRef<Step3LocationHandle, StepProps>(
   );
 
   useEffect(() => {
-    setLatInput(
-      data.coordinates?.lat != null ? String(data.coordinates.lat) : ""
-    );
-    setLngInput(
-      data.coordinates?.lng != null ? String(data.coordinates.lng) : ""
-    );
-  }, [data.coordinates?.lat, data.coordinates?.lng]);
+    dataRef.current = data;
+    latRef.current = latInput;
+    lngRef.current = lngInput;
+  });
 
   useImperativeHandle(ref, () => ({
     prepareAddress: async () => {

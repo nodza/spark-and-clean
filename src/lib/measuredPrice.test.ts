@@ -261,21 +261,28 @@ describe("priceMeasuredLines", () => {
       rug: { type: "Kilim", widthM: 1, lengthM: 1, areaSqM: 1 },
       addOns: kilim.addOns,
     });
-    const rugs = priced.write.set.rugs as {
-      id: string;
-      widthM: number;
-      estimatedPriceMin: number;
-      measuredQuote?: { estimatedPriceMin: number };
-    }[];
-    expect(rugs[0]).toMatchObject({ id: "line-a", widthM: 2, estimatedPriceMin: 720 });
-    expect(rugs[0].measuredQuote).toBeUndefined();
-    expect(rugs[1]).toMatchObject({
+    expect(priced.write.line).toMatchObject({
+      id: "line-b",
+      set: {
+        widthM: 1,
+        lengthM: 1,
+        measuredQuote: { estimatedPriceMin: measured.totalMin },
+      },
+    });
+    expect(priced.write.seedRugs?.[0]).toMatchObject({
+      id: "line-a",
+      widthM: 2,
+      estimatedPriceMin: 720,
+    });
+    expect(priced.write.seedRugs?.[0].measuredQuote).toBeUndefined();
+    expect(priced.write.seedRugs?.[1]).toMatchObject({
       id: "line-b",
       widthM: 1,
       lengthM: 1,
       estimatedPriceMin: 160,
       measuredQuote: { estimatedPriceMin: measured.totalMin },
     });
+    expect(priced.write.set.rugs).toBeUndefined();
     expect(priced.write.set["rug.widthM"]).toBeUndefined();
     expect(priced.write.set.measuredQuote).toMatchObject({
       estimatedPriceMin: kept.totalMin + measured.totalMin,

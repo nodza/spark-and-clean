@@ -110,7 +110,12 @@ export async function DELETE(request: Request) {
   try {
     await connectDB();
     const saved = await Booking.findOne({
-      $or: [{ "rug.photos": key }, { "rug.labelPhotos": key }],
+      $or: [
+        { "rug.photos": key },
+        { "rug.labelPhotos": key },
+        { "rugs.photos": key },
+        { "rugs.labelPhotos": key },
+      ],
     })
       .select({ _id: 1 })
       .lean();

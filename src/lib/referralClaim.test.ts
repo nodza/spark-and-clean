@@ -8,7 +8,7 @@ const janeId = "507f1f77bcf86cd799439012";
 describe("referral claim filter", () => {
   it("keeps $expr and $type after mongoose casts it", () => {
     const friendId = new Types.ObjectId(janeId);
-    const query = User.findOneAndUpdate(referralRewardClaimFilter(friendId), {
+    const query = User.findOneAndUpdate(referralRewardClaimFilter(friendId) as never, {
       $set: { referralRewardedAt: new Date() },
     });
 

@@ -5,6 +5,8 @@ import type { RugAddOns, RugDetails } from "@/types/booking";
 export type WizardRug = {
   id: string;
   type: string;
+  color: string;
+  specialNotes: string;
   widthM: number | null;
   lengthM: number | null;
   areaSqM: number;
@@ -27,6 +29,8 @@ export function emptyWizardRug(): WizardRug {
   return {
     id: newBookingRugId(),
     type: "",
+    color: "",
+    specialNotes: "",
     widthM: null,
     lengthM: null,
     areaSqM: 0,
@@ -41,6 +45,8 @@ export function emptyWizardRug(): WizardRug {
 export function wizardRugDetails(rug: WizardRug): RugDetails {
   return {
     type: rug.type,
+    color: rug.color,
+    specialNotes: rug.specialNotes,
     widthM: rug.widthM,
     lengthM: rug.lengthM,
     areaSqM: rug.areaSqM,
@@ -61,6 +67,10 @@ export function patchWizardRug(
   const next: WizardRug = { ...rug, addOns: { ...rug.addOns } };
   if (patch.rug) {
     if (typeof patch.rug.type === "string") next.type = patch.rug.type;
+    if (typeof patch.rug.color === "string") next.color = patch.rug.color;
+    if (typeof patch.rug.specialNotes === "string") {
+      next.specialNotes = patch.rug.specialNotes;
+    }
     if ("widthM" in patch.rug) next.widthM = patch.rug.widthM ?? null;
     if ("lengthM" in patch.rug) next.lengthM = patch.rug.lengthM ?? null;
     if (typeof patch.rug.areaSqM === "number" && Number.isFinite(patch.rug.areaSqM)) {

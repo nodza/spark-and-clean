@@ -251,19 +251,32 @@ export async function POST(request: Request) {
       createdAsset = true;
     }
 
-    const taggedLines = lines.map((line, lineIndex) =>
-      lineIndex === index
-        ? { ...line, tagCode, assetId: String(asset._id) }
-        : line
-    );
-    const set: Record<string, unknown> = { rugs: taggedLines };
+    const storedList =
+      Array.isArray((booking as { rugs?: unknown }).rugs) &&
+      ((booking as { rugs?: unknown[] }).rugs?.length ?? 0) > 0;
+    const set: Record<string, unknown> = {};
+    const options: {
+      new: true;
+      runValidators: true;
+      arrayFilters?: Record<string, unknown>[];
+    } = { new: true, runValidators: true };
+
+    if (storedList) {
+      set["rugs.$[rugLine].tagCode"] = tagCode;
+      set["rugs.$[rugLine].assetId"] = asset._id;
+      options.arrayFilters = [{ "rugLine.id": targetId }];
+    } else {
+      set.rugs = lines.map((line, lineIndex) =>
+        lineIndex === index
+          ? { ...line, tagCode, assetId: String(asset._id) }
+          : line
+      );
+    }
     if (index === 0) {
       set["rug.tagCode"] = tagCode;
       set["rug.assetId"] = asset._id;
     }
-    const storedList = Array.isArray(
-      (booking as { rugs?: unknown }).rugs
-    ) && ((booking as { rugs?: unknown[] }).rugs?.length ?? 0) > 0;
+
     const tagGuard = storedList
       ? {
           rugs: {
@@ -290,9 +303,9 @@ export async function POST(request: Request) {
         ...(isTechnician ? { assignedDriverId: session.driverProfileId } : {}),
         status: { $in: ["BOOKED", "SCHEDULED"] },
         ...tagGuard,
-      },
+      } as never,
       { $set: set },
-      { new: true, runValidators: true }
+      options
     ).lean();
 
     if (!updated) {

@@ -3,7 +3,6 @@ import { connectDB } from "@/lib/mongodb";
 import { User } from "@/models/User";
 import {
   SESSION_COOKIE,
-  createSessionToken,
   verifySessionToken,
   type SessionUser,
 } from "@/lib/sessionJwt";

@@ -247,7 +247,9 @@ export function PayButton({
     if (!clientSecret) return;
     const scope = checkoutScope.current;
     if (!scope || scope.kind !== kind || scope.bookingId !== bookingId) {
-      finishCheckout();
+      queueMicrotask(() => {
+        finishCheckout();
+      });
       return;
     }
     const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;

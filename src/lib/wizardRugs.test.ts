@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { estimateBookingPrice } from "@/lib/bookingEstimate";
-import { quoteWizardRugs, type WizardRug } from "@/lib/wizardRugs";
+import {
+  emptyWizardRug,
+  patchWizardRug,
+  quoteWizardRugs,
+  type WizardRug,
+} from "@/lib/wizardRugs";
 
 function rug(overrides: Partial<WizardRug>): WizardRug {
   return {
     id: "line",
     type: "Persian",
+    color: "",
+    specialNotes: "",
     widthM: 2,
     lengthM: 3,
     areaSqM: 6,
@@ -17,6 +24,29 @@ function rug(overrides: Partial<WizardRug>): WizardRug {
     ...overrides,
   };
 }
+
+describe("patchWizardRug", () => {
+  it("keeps colour and notes when switching rugs", () => {
+    const first = patchWizardRug(emptyWizardRug(), {
+      rug: { type: "Persian", color: "Blue", specialNotes: "Fringe" },
+    });
+    expect(first).toMatchObject({
+      type: "Persian",
+      color: "Blue",
+      specialNotes: "Fringe",
+    });
+    const second = patchWizardRug(emptyWizardRug(), {
+      rug: { type: "Kilim", color: "Red", specialNotes: "Stain" },
+    });
+    expect(second).toMatchObject({
+      type: "Kilim",
+      color: "Red",
+      specialNotes: "Stain",
+    });
+    expect(first.color).toBe("Blue");
+    expect(first.specialNotes).toBe("Fringe");
+  });
+});
 
 describe("quoteWizardRugs", () => {
   it("prices each rug and sums the booking", () => {

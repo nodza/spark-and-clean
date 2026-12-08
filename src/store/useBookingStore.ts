@@ -33,6 +33,16 @@ interface BookingState {
     status: BookingStatus,
     size?: FieldSizeUpdate | null
   ) => Promise<string | null>;
+  completeStop: (
+    id: string,
+    input: {
+      status: "COLLECTED" | "DELIVERED";
+      signature: string;
+      confirmed?: boolean;
+      clientName?: string;
+      comments?: string;
+    }
+  ) => Promise<string | null>;
   /** Correct metres on a scheduled job. null = success. */
   saveMeasuredSize: (
     id: string,
@@ -212,6 +222,37 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     }
   },
 
+  completeStop: async (id, input) => {
+    try {
+      const updated = await bookingService.completeStop(id, input);
+      set((state) => {
+        const idx = state.bookings.findIndex((booking) => booking.id === id);
+        if (idx === -1) {
+          return { bookings: [updated, ...state.bookings], error: null };
+        }
+        const current = state.bookings[idx];
+        const next = [...state.bookings];
+        next[idx] = {
+          ...current,
+          ...updated,
+          technician: updated.technician ?? current.technician,
+          dayVehicles: updated.dayVehicles ?? current.dayVehicles,
+          standingVehicle:
+            updated.standingVehicle !== undefined
+              ? updated.standingVehicle
+              : current.standingVehicle,
+        };
+        return { bookings: next, error: null };
+      });
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not save the client confirmation.";
+      set({ error: message });
+      return message;
+    }
+  },
+
   saveMeasuredSize: async (id, size) => {
     const prev = get().bookings;
     set({
@@ -282,30 +323,43 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     const prev = get().bookings;
     set({
       error: null,
-      bookings: prev.map((booking) =>
-        booking.id === id
-          ? {
-              ...booking,
-              rug:
-                !details.rugId || booking.rugs?.[0]?.id === details.rugId || !booking.rugs?.length
-                  ? {
-                      ...booking.rug,
-                      color: details.rugColor,
-                      specialNotes: details.specialNotes,
-                    }
-                  : booking.rug,
-              rugs: booking.rugs?.map((line) =>
-                !details.rugId || line.id === details.rugId
-                  ? {
-                      ...line,
-                      color: details.rugColor,
-                      specialNotes: details.specialNotes,
-                    }
-                  : line
-              ),
-            }
-          : booking
-      ),
+      bookings: prev.map((booking) => {
+        if (booking.id !== id) return booking;
+        const lines = booking.rugs ?? [];
+        const targetId =
+          details.rugId?.trim() ||
+          (lines.length === 1 ? lines[0]?.id : undefined) ||
+          undefined;
+        const rugs =
+          lines.length > 0
+            ? lines.map((line, index) => {
+                const isTarget = targetId
+                  ? line.id === targetId
+                  : index === 0;
+                if (!isTarget) return line;
+                return {
+                  ...line,
+                  color: details.rugColor,
+                  specialNotes: details.specialNotes,
+                };
+              })
+            : booking.rugs;
+        const mirrorFirst =
+          !targetId ||
+          targetId === lines[0]?.id ||
+          lines.length === 0;
+        return {
+          ...booking,
+          ...(rugs ? { rugs } : {}),
+          rug: mirrorFirst
+            ? {
+                ...booking.rug,
+                color: details.rugColor,
+                specialNotes: details.specialNotes,
+              }
+            : booking.rug,
+        };
+      }),
     });
     try {
       const updated = await bookingService.savePickupDetails(id, details);
