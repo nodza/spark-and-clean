@@ -10,6 +10,7 @@ import {
 } from "@/components/booking/Step3Location";
 import { Step4Price } from "@/components/booking/Step4Price";
 import { Step5Review } from "@/components/booking/Step5Review";
+import { RugListActions } from "@/components/booking/RugListActions";
 import { RugSwitcher } from "@/components/booking/RugSwitcher";
 import { BookingSuccessPanel } from "@/components/booking/BookingSuccessPanel";
 import {
@@ -385,18 +386,27 @@ export default function BookingWizard() {
     setFormData((prev) => ({ ...prev, ...data }));
   };
 
+  const scrollBookingToTop = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const addRug = () => {
     if (photoGate.busy || wizardRugs.length >= MAX_RUGS_PER_BOOKING) return;
     const current = wizardRugs[activeRugIndex];
     if (!current?.type) {
       setShowTypeError(true);
       setStep(1);
+      scrollBookingToTop();
       return;
     }
     const dimErrors = validateStep1Dimensions(current);
     setStep1Errors(dimErrors);
     if (hasFieldErrors(dimErrors)) {
       setStep(1);
+      document.getElementById("rug-dimensions")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
       return;
     }
     const created = emptyWizardRug();
@@ -411,6 +421,7 @@ export default function BookingWizard() {
       addOns: created.addOns,
     }));
     setStep(1);
+    requestAnimationFrame(scrollBookingToTop);
   };
 
   const removeRug = () => {
@@ -590,6 +601,11 @@ export default function BookingWizard() {
       : estimateQuoteMidpointCents(cleaningMin, cleaningMax)) +
     collectionFee.feeRand * 100;
 
+  const activeRug = wizardRugs[activeRugIndex];
+  const activeRugName = activeRug?.type
+    ? `Rug ${activeRugIndex + 1}, ${getRugTypeLabel(activeRug.type)}`
+    : `Rug ${activeRugIndex + 1}`;
+
   const isLastStep = step === totalSteps;
   const photosBlocking = step === 2 && (photoGate.busy || photoGate.failed);
   const continueDisabled =
@@ -616,7 +632,9 @@ export default function BookingWizard() {
                   ? `${formatRand(quotedMin)} – ${formatRand(quotedMax)}`
                   : undefined,
             }
-          : {}),
+          : step === 5 && priceKnown
+            ? { totalPrimary: formatCents(amountDueCents) }
+            : {}),
       }}
       showBack={step > 1}
       onBack={prevStep}
@@ -655,28 +673,35 @@ export default function BookingWizard() {
         <RugSwitcher
           rugs={wizardRugs}
           activeIndex={activeRugIndex}
+          rugName={activeRugName}
           onSelect={showRug}
-          onAdd={addRug}
           onRemove={removeRug}
           disabled={photoGate.busy}
         />
       )}
       {step === 1 && (
-        <Step1Details
-          data={formData}
-          update={updateFormData}
-          showTypeError={showTypeError}
-          onTypeSelected={() => setShowTypeError(false)}
-          errors={step1Errors}
-          onClearError={clearStep1Error}
-          sizeSkipped={sizeSkipped}
-          onSizeSkippedChange={(skipped) => {
-            setSizeSkipped(skipped);
-            const id = wizardRugs[activeRugIndex]?.id;
-            if (!id) return;
-            setSkippedSizeIds((prev) => ({ ...prev, [id]: skipped }));
-          }}
-        />
+        <>
+          <Step1Details
+            data={formData}
+            update={updateFormData}
+            showTypeError={showTypeError}
+            onTypeSelected={() => setShowTypeError(false)}
+            errors={step1Errors}
+            onClearError={clearStep1Error}
+            sizeSkipped={sizeSkipped}
+            onSizeSkippedChange={(skipped) => {
+              setSizeSkipped(skipped);
+              const id = wizardRugs[activeRugIndex]?.id;
+              if (!id) return;
+              setSkippedSizeIds((prev) => ({ ...prev, [id]: skipped }));
+            }}
+          />
+          <RugListActions
+            rugCount={wizardRugs.length}
+            disabled={photoGate.busy}
+            onAdd={addRug}
+          />
+        </>
       )}
       {step === 2 && (
         <Step2Photos
