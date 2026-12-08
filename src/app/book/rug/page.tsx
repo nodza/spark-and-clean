@@ -190,49 +190,62 @@ export default function BookingWizard() {
     void fetchBookings({ silent: true });
   }, [ready, sessionEmail, fetchBookings]);
 
-  useEffect(() => {
-    if (!ready || !sessionEmail) return;
+  const [customerInputs, setCustomerInputs] = useState<{
+    ready: boolean;
+    sessionEmail: string | null;
+    bookings: typeof bookings;
+    user: typeof user;
+  } | null>(null);
+  if (
+    !customerInputs ||
+    customerInputs.ready !== ready ||
+    customerInputs.sessionEmail !== sessionEmail ||
+    customerInputs.bookings !== bookings ||
+    customerInputs.user !== user
+  ) {
+    setCustomerInputs({ ready, sessionEmail, bookings, user });
+    if (ready && sessionEmail) {
+      const prior = latestBookingForEmail(bookings, sessionEmail);
+      const sessionName = user?.name?.trim() || "";
+      const sessionPhone = user?.phone?.trim() || "";
 
-    const prior = latestBookingForEmail(bookings, sessionEmail);
-    const sessionName = user?.name?.trim() || "";
-    const sessionPhone = user?.phone?.trim() || "";
+      setFormData((prev) => {
+        const customer: Customer = prev.customer || {
+          id: "",
+          name: "",
+          email: "",
+          phone: "",
+        };
 
-    setFormData((prev) => {
-      const customer: Customer = prev.customer || {
-        id: "",
-        name: "",
-        email: "",
-        phone: "",
-      };
+        const looksAutoName =
+          !customer.name || customer.name === sessionName;
+        const looksAutoPhone =
+          !customer.phone || customer.phone === sessionPhone;
 
-      const looksAutoName =
-        !customer.name || customer.name === sessionName;
-      const looksAutoPhone =
-        !customer.phone || customer.phone === sessionPhone;
+        const next: Customer = {
+          id: customer.id || prior?.customer.id || user?.id || "",
+          email: sessionEmail,
+          name: looksAutoName
+            ? prior?.customer.name || sessionName
+            : customer.name,
+          phone: looksAutoPhone
+            ? prior?.customer.phone || sessionPhone
+            : customer.phone,
+        };
 
-      const next: Customer = {
-        id: customer.id || prior?.customer.id || user?.id || "",
-        email: sessionEmail,
-        name: looksAutoName
-          ? prior?.customer.name || sessionName
-          : customer.name,
-        phone: looksAutoPhone
-          ? prior?.customer.phone || sessionPhone
-          : customer.phone,
-      };
+        if (
+          next.email === customer.email &&
+          next.name === customer.name &&
+          next.phone === customer.phone &&
+          next.id === customer.id
+        ) {
+          return prev;
+        }
 
-      if (
-        next.email === customer.email &&
-        next.name === customer.name &&
-        next.phone === customer.phone &&
-        next.id === customer.id
-      ) {
-        return prev;
-      }
-
-      return { ...prev, customer: next };
-    });
-  }, [ready, sessionEmail, bookings, user]);
+        return { ...prev, customer: next };
+      });
+    }
+  }
 
   const totalSteps = 5;
   const bookingQuote = useMemo(() => quoteWizardRugs(wizardRugs), [wizardRugs]);
@@ -241,33 +254,37 @@ export default function BookingWizard() {
     totalMax: bookingQuote.totalMax,
     dimensionsSkipped: bookingQuote.dimensionsSkipped,
   };
-
-  useEffect(() => {
-    if (formData.couponCode) return;
+  const priceSyncKey = formData.couponCode
+    ? `coupon:${formData.couponCode}`
+    : `${estimate.totalMin}:${estimate.totalMax}:${formData.estimatedPriceMin ?? ""}:${formData.estimatedPriceMax ?? ""}:${formData.promotion ? "1" : "0"}`;
+  const [appliedPriceSync, setAppliedPriceSync] = useState<string | null>(null);
+  if (priceSyncKey !== appliedPriceSync) {
+    setAppliedPriceSync(priceSyncKey);
     if (
-      formData.estimatedPriceMin === estimate.totalMin &&
-      formData.estimatedPriceMax === estimate.totalMax &&
-      !formData.promotion
+      !formData.couponCode &&
+      (formData.estimatedPriceMin !== estimate.totalMin ||
+        formData.estimatedPriceMax !== estimate.totalMax ||
+        formData.promotion)
     ) {
-      return;
+      setFormData((prev) => {
+        if (prev.couponCode) return prev;
+        if (
+          prev.estimatedPriceMin === estimate.totalMin &&
+          prev.estimatedPriceMax === estimate.totalMax &&
+          !prev.promotion
+        ) {
+          return prev;
+        }
+        const rest = { ...prev };
+        delete rest.promotion;
+        return {
+          ...rest,
+          estimatedPriceMin: estimate.totalMin,
+          estimatedPriceMax: estimate.totalMax,
+        };
+      });
     }
-    setFormData((prev) => {
-      if (prev.couponCode) return prev;
-      const { promotion: _promotion, ...rest } = prev;
-      return {
-        ...rest,
-        estimatedPriceMin: estimate.totalMin,
-        estimatedPriceMax: estimate.totalMax,
-      };
-    });
-  }, [
-    estimate.totalMin,
-    estimate.totalMax,
-    formData.couponCode,
-    formData.estimatedPriceMin,
-    formData.estimatedPriceMax,
-    formData.promotion,
-  ]);
+  }
 
   const nextStep = async () => {
     if (locatingRef.current) return;

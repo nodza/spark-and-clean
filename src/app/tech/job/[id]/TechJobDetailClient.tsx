@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -109,13 +109,16 @@ export function TechJobDetailClient() {
   const [trackedId, setTrackedId] = useState(id);
   const loadSeq = useRef(0);
   if (id !== trackedId) {
-    loadSeq.current += 1;
     setTrackedId(id);
     setLoadState({ kind: id ? "loading" : "not_found" });
     setPendingStatus(null);
     setActionError(null);
-    fieldUpdateLock.current = false;
   }
+
+  useLayoutEffect(() => {
+    loadSeq.current += 1;
+    fieldUpdateLock.current = false;
+  }, [id]);
 
   // Poll API so status stays live without a hard refresh
   const tracking = useBookingLiveTracking(
@@ -171,48 +174,60 @@ export function TechJobDetailClient() {
   }, [fetchBookingById, id, ready, user]);
 
   useEffect(() => {
-    void loadJob();
-  }, [loadJob]);
-
-  // A 403 for this id hides the address. A later successful fetch of the same
-  // id brings the job back (reassigned away, then assigned again).
-  useEffect(() => {
-    if (tracking.forbidden) {
-      loadSeq.current += 1;
-      setLoadState({ kind: "forbidden" });
-      return;
-    }
-
-    const confirmed = tracking.booking;
-    if (!confirmed || confirmed.id !== id || !user?.driverProfileId) return;
-    if (confirmed.assignedDriverId !== user.driverProfileId) return;
-
-    setLoadState((prev) => {
-      if (prev.kind !== "forbidden") return prev;
-      return { kind: "ready", booking: confirmed };
+    if (tracking.forbidden) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadJob();
     });
-  }, [tracking.forbidden, tracking.booking, id, user?.driverProfileId]);
+    return () => {
+      active = false;
+    };
+  }, [loadJob, tracking.forbidden]);
+
+  const confirmedTracking = tracking.booking;
+  if (tracking.forbidden) {
+    if (loadState.kind !== "forbidden") setLoadState({ kind: "forbidden" });
+  } else if (
+    confirmedTracking &&
+    confirmedTracking.id === id &&
+    user?.driverProfileId &&
+    confirmedTracking.assignedDriverId === user.driverProfileId &&
+    loadState.kind === "forbidden"
+  ) {
+    setLoadState({ kind: "ready", booking: confirmedTracking });
+  }
+
+  useLayoutEffect(() => {
+    if (!tracking.forbidden) return;
+    loadSeq.current += 1;
+  }, [tracking.forbidden]);
 
   // Reflect live store updates (poll / saved PATCH) into the detail UI.
   // Skip while a van update is in flight so a failed save cannot flash a new status.
   useEffect(() => {
-    if (fieldUpdateLock.current) return;
-    if (!storeBooking || !user?.driverProfileId) return;
-    if (storeBooking.assignedDriverId !== user.driverProfileId) {
-      setLoadState((prev) =>
-        prev.kind === "ready" && prev.booking.id === storeBooking.id
-          ? { kind: "forbidden" }
-          : prev
-      );
-      return;
-    }
-    setLoadState((prev) => {
-      if (prev.kind === "ready" && prev.booking.id === storeBooking.id) {
-        if (prev.booking === storeBooking) return prev;
-        return { kind: "ready", booking: storeBooking };
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || fieldUpdateLock.current) return;
+      if (!storeBooking || !user?.driverProfileId) return;
+      if (storeBooking.assignedDriverId !== user.driverProfileId) {
+        setLoadState((prev) =>
+          prev.kind === "ready" && prev.booking.id === storeBooking.id
+            ? { kind: "forbidden" }
+            : prev
+        );
+        return;
       }
-      return prev;
+      setLoadState((prev) => {
+        if (prev.kind === "ready" && prev.booking.id === storeBooking.id) {
+          if (prev.booking === storeBooking) return prev;
+          return { kind: "ready", booking: storeBooking };
+        }
+        return prev;
+      });
     });
+    return () => {
+      active = false;
+    };
   }, [storeBooking, user?.driverProfileId]);
 
   const handleStatusUpdate = async (newStatus: "COLLECTED" | "DELIVERED") => {
@@ -892,14 +907,29 @@ function RugLineDetails({
   saving: boolean;
   onSave: (color: string, notes: string) => Promise<string | null | undefined>;
 }) {
-  const [rugColor, setRugColor] = useState(rug.color ?? "");
-  const [specialNotes, setSpecialNotes] = useState(rug.specialNotes ?? "");
+  const serverColor = rug.color ?? "";
+  const serverNotes = rug.specialNotes ?? "";
+  const [rugColor, setRugColor] = useState(serverColor);
+  const [specialNotes, setSpecialNotes] = useState(serverNotes);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setRugColor(rug.color ?? "");
-    setSpecialNotes(rug.specialNotes ?? "");
-  }, [rug.id, rug.color, rug.specialNotes]);
+  const [appliedRugDetails, setAppliedRugDetails] = useState({
+    id: rug.id,
+    color: serverColor,
+    notes: serverNotes,
+  });
+  if (
+    appliedRugDetails.id !== rug.id ||
+    appliedRugDetails.color !== serverColor ||
+    appliedRugDetails.notes !== serverNotes
+  ) {
+    setAppliedRugDetails({
+      id: rug.id,
+      color: serverColor,
+      notes: serverNotes,
+    });
+    setRugColor(serverColor);
+    setSpecialNotes(serverNotes);
+  }
 
   return (
     <div className="mt-3 rounded-lg border border-[#e3e7ed] bg-[#f8fafc] px-3 py-3">

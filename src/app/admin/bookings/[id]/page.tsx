@@ -483,26 +483,41 @@ export default function AdminBookingDetail() {
         .join("\n")
     : null;
 
+  const hasBooking = Boolean(booking);
+  const bookingId = booking?.id;
+  const deliveryDateValue = booking?.deliveryDate;
+  const deliverySlotValue = booking?.deliverySlot;
+  const deliveryDriverIdValue = booking?.deliveryDriverId;
+  const assignedDriverIdValue = booking?.assignedDriverId;
+  const bookingStatus = booking?.status;
+
   useEffect(() => {
-    if (!booking) return;
-    if (hasDeliverySchedule(booking)) {
-      setDeliveryDate(bookingCalendarDate(booking.deliveryDate!) ?? "");
+    if (!hasBooking) return;
+    const schedule = {
+      deliveryDate: deliveryDateValue,
+      deliverySlot: deliverySlotValue,
+      deliveryDriverId: deliveryDriverIdValue,
+      assignedDriverId: assignedDriverIdValue,
+    };
+    if (hasDeliverySchedule(schedule)) {
+      setDeliveryDate(bookingCalendarDate(deliveryDateValue!) ?? "");
       setDeliverySlot(
-        booking.deliverySlot === "AFTERNOON" ? "AFTERNOON" : "MORNING"
+        deliverySlotValue === "AFTERNOON" ? "AFTERNOON" : "MORNING"
       );
-      setDeliveryDriverId(effectiveDeliveryDriverId(booking) || "unassigned");
+      setDeliveryDriverId(effectiveDeliveryDriverId(schedule) || "unassigned");
       return;
     }
     setDeliveryDate(localCalendarDate());
     setDeliverySlot("MORNING");
-    setDeliveryDriverId(booking.assignedDriverId || "unassigned");
+    setDeliveryDriverId(assignedDriverIdValue || "unassigned");
   }, [
-    booking?.id,
-    booking?.deliveryDate,
-    booking?.deliverySlot,
-    booking?.deliveryDriverId,
-    booking?.assignedDriverId,
-    booking?.status,
+    hasBooking,
+    bookingId,
+    deliveryDateValue,
+    deliverySlotValue,
+    deliveryDriverIdValue,
+    assignedDriverIdValue,
+    bookingStatus,
   ]);
 
   useEffect(() => {

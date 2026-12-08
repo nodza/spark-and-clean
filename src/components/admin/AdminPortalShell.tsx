@@ -164,18 +164,20 @@ export function AdminSearchTopbar({
   primaryAction?: React.ReactNode;
 } = {}) {
   const controlled = typeof onSearchChange === "function";
-  const inputRef = useRef<HTMLInputElement>(null);
   const onSearchChangeRef = useRef(onSearchChange);
   const searchValueRef = useRef(searchValue);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [draft, setDraft] = useState(searchValue ?? "");
-
-  onSearchChangeRef.current = onSearchChange;
-  searchValueRef.current = searchValue;
+  const [seenSearchValue, setSeenSearchValue] = useState(searchValue);
+  if (searchValue !== seenSearchValue) {
+    setSeenSearchValue(searchValue);
+    if (!searchFocused) setDraft(searchValue ?? "");
+  }
 
   useEffect(() => {
-    if (inputRef.current === document.activeElement) return;
-    setDraft(searchValue ?? "");
-  }, [searchValue]);
+    onSearchChangeRef.current = onSearchChange;
+    searchValueRef.current = searchValue;
+  }, [onSearchChange, searchValue]);
 
   useEffect(() => {
     if (!controlled) return;
@@ -192,8 +194,9 @@ export function AdminSearchTopbar({
       <div className="ds-search flex w-full min-w-[220px] max-w-[520px] sm:w-[min(480px,52vw)]">
         <Search size={15} className="flex-none" style={{ color: "#9aa0a6" }} />
         <input
-          ref={inputRef}
           value={controlled ? draft : undefined}
+          onFocus={controlled ? () => setSearchFocused(true) : undefined}
+          onBlur={controlled ? () => setSearchFocused(false) : undefined}
           onChange={
             controlled ? (e) => setDraft(e.target.value) : undefined
           }

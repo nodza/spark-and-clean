@@ -19,14 +19,31 @@ type AddOnSource = Partial<{
   fabricProtection: boolean;
 }>;
 
+/** Loose booking fields. `bookingRugs` narrows each one before use. */
 export type RugListSource = {
-  rug?: Partial<RugDetails> | null;
+  rug?: {
+    type?: unknown;
+    color?: unknown;
+    specialNotes?: unknown;
+    widthM?: unknown;
+    lengthM?: unknown;
+    areaSqM?: unknown;
+    photos?: unknown;
+    labelPhotos?: unknown;
+    tagCode?: unknown;
+    assetId?: unknown;
+  } | null;
   rugs?: unknown;
-  addOns?: AddOnSource | null;
+  addOns?: unknown;
   estimatedPriceMin?: unknown;
   estimatedPriceMax?: unknown;
   measuredQuote?: MeasuredQuote | null;
 };
+
+function asAddOnSource(value: unknown): AddOnSource | null | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as AddOnSource;
+}
 
 export function newBookingRugId(): string {
   return crypto.randomUUID();
@@ -114,7 +131,7 @@ function lineFromSingular(
     areaSqM: readArea(rug.areaSqM),
     ...(photos ? { photos } : {}),
     ...(labelPhotos ? { labelPhotos } : {}),
-    addOns: rugAddOns(source.addOns),
+    addOns: rugAddOns(asAddOnSource(source.addOns)),
     estimatedPriceMin: readMoney(source.estimatedPriceMin),
     estimatedPriceMax: readMoney(source.estimatedPriceMax),
     ...(measuredQuote ? { measuredQuote } : {}),

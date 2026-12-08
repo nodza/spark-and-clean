@@ -303,7 +303,7 @@ export async function POST(request: Request) {
         ...(isTechnician ? { assignedDriverId: session.driverProfileId } : {}),
         status: { $in: ["BOOKED", "SCHEDULED"] },
         ...tagGuard,
-      },
+      } as never,
       { $set: set },
       options
     ).lean();
