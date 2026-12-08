@@ -215,6 +215,34 @@ describe("POST /api/bookings confirm coupon", () => {
     expect(paymentCreate).not.toHaveBeenCalled();
   });
 
+  it("does not accept a posted status or forged signature confirmations", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      post({
+        status: "DELIVERED",
+        collectionConfirmation: {
+          signatureKey:
+            "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png",
+          driverName: "Forged",
+          confirmedAt: new Date().toISOString(),
+        },
+        deliveryConfirmation: {
+          confirmed: true,
+          clientName: "Forged",
+          signatureKey:
+            "booking-signatures/2026/10/22222222-2222-4222-8222-222222222222.png",
+          confirmedAt: new Date().toISOString(),
+        },
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const payload = writtenPayload();
+    expect(payload.status).toBe("BOOKED");
+    expect(payload.collectionConfirmation).toBeUndefined();
+    expect(payload.deliveryConfirmation).toBeUndefined();
+  });
+
   it("prices each posted rug and ignores the posted line prices", async () => {
     const { POST } = await import("./route");
     const res = await POST(
@@ -262,9 +290,14 @@ describe("POST /api/bookings confirm coupon", () => {
     expect(rugs[1].estimatedPriceMin).toBe(kilim.totalMin);
     expect(rugs[0].estimatedPriceMin).not.toBe(1);
     const collectionFeeRand = Number(payload.collectionFeeRand);
-    expect(payload.estimatedPriceMin).toBe(persian.totalMin + kilim.totalMin + collectionFeeRand);
+    expect(payload.estimatedPriceMin).toBe(
+      persian.totalMin + kilim.totalMin + collectionFeeRand
+    );
     expect(payload.rug).toMatchObject({ type: "Persian", areaSqM: 6 });
-    expect(payload.addOns).toMatchObject({ odourRemoval: false, stainProtection: false });
+    expect(payload.addOns).toMatchObject({
+      odourRemoval: false,
+      stainProtection: false,
+    });
   });
 
   it("persists the client's rug color and special notes", async () => {

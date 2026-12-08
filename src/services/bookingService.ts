@@ -90,6 +90,32 @@ class BookingService {
     return res.json();
   }
 
+  async completeStop(
+    id: string,
+    input: {
+      status: "COLLECTED" | "DELIVERED";
+      signature: string;
+      confirmed?: boolean;
+      clientName?: string;
+      comments?: string;
+    }
+  ): Promise<Booking> {
+    const res = await fetch(`/api/bookings/${id}/confirmation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      throw httpError(
+        await readError(res, "Could not save the client confirmation."),
+        res.status
+      );
+    }
+    const data = (await res.json()) as { booking: Booking };
+    return data.booking;
+  }
+
   /** Assigned driver corrects metres while the job is still scheduled. */
   async saveMeasuredSize(
     id: string,
