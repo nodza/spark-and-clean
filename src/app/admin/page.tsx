@@ -351,7 +351,11 @@ export default function AdminDashboard() {
                           <div className="text-body truncate" style={{ color: "#000b49" }}>
                             {job.customer.name}
                           </div>
-                          <div className="text-meta mt-[3px] truncate" style={{ color: "#9aa0a6" }}>
+                          <div
+                            className="text-meta mt-[3px] truncate"
+                            style={{ color: "#9aa0a6" }}
+                            title={`${job.suburb} · ${rugNamesLabel(job)}`}
+                          >
                             {job.suburb} · {rugNamesLabel(job)}
                           </div>
                         </div>

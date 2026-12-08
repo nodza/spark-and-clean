@@ -25,16 +25,24 @@ interface StepProps {
 function Detail({
   label,
   children,
+  preserveLines = false,
 }: {
   label: string;
   children: ReactNode;
+  preserveLines?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </dt>
-      <dd className="text-[15px] font-medium leading-snug text-foreground">
+      <dd
+        className={
+          preserveLines
+            ? "whitespace-pre-wrap break-words text-[15px] font-medium leading-snug text-foreground"
+            : "text-[15px] font-medium leading-snug text-foreground"
+        }
+      >
         {children}
       </dd>
     </div>
@@ -119,7 +127,7 @@ export function Step5Review({
           {rugs.length > 1 ? `Rugs (${rugs.length})` : "Rug Profile"}
         </h3>
         {rugs.length > 0 ? (
-          <div className="flex flex-col gap-4 pt-4">
+          <div className="flex flex-col gap-3 pt-4">
             {rugs.map((rug, index) => {
               const sized =
                 typeof rug.widthM === "number" &&
@@ -128,30 +136,33 @@ export function Step5Review({
                 rug.lengthM > 0;
               const addOnLabel =
                 bookingAddOnLabels(rug.addOns, OPS_ADD_ON_COPY).join(", ") || "None";
+              const typeLabel = rug.type ? getRugTypeLabel(rug.type) : "Rug";
               return (
-                <dl
+                <div
                   key={rug.id}
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+                  className="rounded-xl border border-[#e3e7ed] bg-[#f7f8fa] p-4"
                 >
-                  <Detail label={`Rug ${index + 1}`}>
-                    {rug.type ? getRugTypeLabel(rug.type) : "Not provided"}
-                  </Detail>
-                  <Detail label="Dimensions">
-                    {sized
-                      ? `${rug.widthM}m × ${rug.lengthM}m`
-                      : "Pending (Measured by Driver on Pickup)"}
-                  </Detail>
-                  <Detail label="Colour">{rug.color.trim() || "Not provided"}</Detail>
-                  <Detail label="Special notes">
-                    {rug.specialNotes.trim() || "None"}
-                  </Detail>
-                  <Detail label="Add-ons">{addOnLabel}</Detail>
-                  <Detail label="Photos">
-                    {rug.photos.length || rug.labelPhotos.length
-                      ? `${rug.photos.length + rug.labelPhotos.length} provided`
-                      : "None provided"}
-                  </Detail>
-                </dl>
+                  <p className="text-[13px] font-bold text-navy">
+                    Rug {index + 1} of {rugs.length} · {typeLabel}
+                  </p>
+                  <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Detail label="Dimensions">
+                      {sized
+                        ? `${rug.widthM}m × ${rug.lengthM}m`
+                        : "Measured on pickup"}
+                    </Detail>
+                    <Detail label="Colour">{rug.color.trim() || "Not provided"}</Detail>
+                    <Detail label="Special notes" preserveLines>
+                      {rug.specialNotes.trim() || "None"}
+                    </Detail>
+                    <Detail label="Add-ons">{addOnLabel}</Detail>
+                    <Detail label="Photos">
+                      {rug.photos.length || rug.labelPhotos.length
+                        ? `${rug.photos.length + rug.labelPhotos.length} provided`
+                        : "None provided"}
+                    </Detail>
+                  </dl>
+                </div>
               );
             })}
           </div>
