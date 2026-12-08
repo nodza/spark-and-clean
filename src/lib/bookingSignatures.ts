@@ -1,8 +1,12 @@
 export const BOOKING_SIGNATURE_MAX_BYTES = 2 * 1024 * 1024;
 export const BOOKING_SIGNATURE_MAX_LABEL = "2 MB";
+/** Reject magic-only / near-empty PNG uploads that are not real handwriting. */
+export const BOOKING_SIGNATURE_MIN_BYTES = 512;
 export const BOOKING_SIGNATURE_GET_TTL_SECONDS = 15 * 60;
 export const MAX_DELIVERY_CLIENT_NAME_LEN = 120;
 export const MAX_DELIVERY_COMMENTS_LEN = 1000;
+/** Minimum drawn path length (canvas units) before the pad counts as signed. */
+export const BOOKING_SIGNATURE_MIN_STROKE = 48;
 
 const SIGNATURE_DATA_URL =
   /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -28,6 +32,12 @@ export function parseBookingSignature(value: unknown):
     !image.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
   ) {
     return { ok: false, error: "The signature image is invalid. Please sign again." };
+  }
+  if (image.length < BOOKING_SIGNATURE_MIN_BYTES) {
+    return {
+      ok: false,
+      error: "The signature is too short. Ask the client to sign again.",
+    };
   }
   if (image.length > BOOKING_SIGNATURE_MAX_BYTES) {
     return {

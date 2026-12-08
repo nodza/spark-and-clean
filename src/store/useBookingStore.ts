@@ -10,11 +10,13 @@ import { mergeJobVehiclesFromDetail } from "@/lib/vehicle";
 export type FieldSizeUpdate = {
   widthM: number;
   lengthM: number;
+  rugId?: string;
 };
 
 export type PickupDetailsUpdate = {
   rugColor: string;
   specialNotes: string;
+  rugId?: string;
 };
 
 interface BookingState {
@@ -257,14 +259,33 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       error: null,
       bookings: prev.map((b) => {
         if (b.id !== id) return b;
+        const areaSqM = rugAreaSqM(size.widthM, size.lengthM);
+        const lines = b.rugs ?? [];
+        const targetId =
+          size.rugId || (lines.length === 1 ? lines[0]?.id : undefined);
+        const updatesFirst =
+          lines.length === 0 || (targetId != null && lines[0]?.id === targetId);
         return {
           ...b,
-          rug: {
-            ...b.rug,
-            widthM: size.widthM,
-            lengthM: size.lengthM,
-            areaSqM: rugAreaSqM(size.widthM, size.lengthM),
-          },
+          ...(updatesFirst
+            ? {
+                rug: {
+                  ...b.rug,
+                  widthM: size.widthM,
+                  lengthM: size.lengthM,
+                  areaSqM,
+                },
+              }
+            : {}),
+          ...(targetId
+            ? {
+                rugs: lines.map((line) =>
+                  line.id === targetId
+                    ? { ...line, widthM: size.widthM, lengthM: size.lengthM, areaSqM }
+                    : line
+                ),
+              }
+            : {}),
         };
       }),
     });
@@ -302,18 +323,43 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     const prev = get().bookings;
     set({
       error: null,
-      bookings: prev.map((booking) =>
-        booking.id === id
-          ? {
-              ...booking,
-              rug: {
+      bookings: prev.map((booking) => {
+        if (booking.id !== id) return booking;
+        const lines = booking.rugs ?? [];
+        const targetId =
+          details.rugId?.trim() ||
+          (lines.length === 1 ? lines[0]?.id : undefined) ||
+          undefined;
+        const rugs =
+          lines.length > 0
+            ? lines.map((line, index) => {
+                const isTarget = targetId
+                  ? line.id === targetId
+                  : index === 0;
+                if (!isTarget) return line;
+                return {
+                  ...line,
+                  color: details.rugColor,
+                  specialNotes: details.specialNotes,
+                };
+              })
+            : booking.rugs;
+        const mirrorFirst =
+          !targetId ||
+          targetId === lines[0]?.id ||
+          lines.length === 0;
+        return {
+          ...booking,
+          ...(rugs ? { rugs } : {}),
+          rug: mirrorFirst
+            ? {
                 ...booking.rug,
                 color: details.rugColor,
                 specialNotes: details.specialNotes,
-              },
-            }
-          : booking
-      ),
+              }
+            : booking.rug,
+        };
+      }),
     });
     try {
       const updated = await bookingService.savePickupDetails(id, details);

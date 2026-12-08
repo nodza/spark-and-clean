@@ -8,12 +8,14 @@ type Props = {
 
 const CANVAS_WIDTH = 720;
 const CANVAS_HEIGHT = 240;
+/** Keep in sync with BOOKING_SIGNATURE_MIN_STROKE in bookingSignatures.ts */
+const MIN_STROKE_LENGTH = 48;
 
 export function ClientSignaturePad({ onChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
-  const strokeHasInk = useRef(false);
-  const signatureExists = useRef(false);
+  const lastPoint = useRef<{ x: number; y: number } | null>(null);
+  const strokeLength = useRef(0);
   const [hasSignature, setHasSignature] = useState(false);
 
   function point(event: PointerEvent<HTMLCanvasElement>) {
@@ -26,6 +28,16 @@ export function ClientSignaturePad({ onChange }: Props) {
     };
   }
 
+  function publishSignature(canvas: HTMLCanvasElement) {
+    if (strokeLength.current < MIN_STROKE_LENGTH) {
+      setHasSignature(false);
+      onChange(null);
+      return;
+    }
+    setHasSignature(true);
+    onChange(canvas.toDataURL("image/png"));
+  }
+
   function startDrawing(event: PointerEvent<HTMLCanvasElement>) {
     event.preventDefault();
     const canvas = canvasRef.current;
@@ -33,7 +45,7 @@ export function ClientSignaturePad({ onChange }: Props) {
     const context = canvas?.getContext("2d");
     if (!canvas || !context || !position) return;
     drawing.current = true;
-    strokeHasInk.current = false;
+    lastPoint.current = position;
     canvas.setPointerCapture(event.pointerId);
     context.beginPath();
     context.moveTo(position.x, position.y);
@@ -48,27 +60,26 @@ export function ClientSignaturePad({ onChange }: Props) {
     event.preventDefault();
     const context = canvasRef.current?.getContext("2d");
     const position = point(event);
-    if (!context || !position) return;
+    const previous = lastPoint.current;
+    if (!context || !position || !previous) return;
+    const dx = position.x - previous.x;
+    const dy = position.y - previous.y;
+    strokeLength.current += Math.hypot(dx, dy);
+    lastPoint.current = position;
     context.lineTo(position.x, position.y);
     context.stroke();
-    strokeHasInk.current = true;
-    if (!signatureExists.current) {
-      signatureExists.current = true;
-      setHasSignature(true);
-    }
   }
 
   function finishDrawing() {
     if (!drawing.current) return;
     drawing.current = false;
+    lastPoint.current = null;
     const canvas = canvasRef.current;
-    if (!canvas || (!strokeHasInk.current && !signatureExists.current)) {
+    if (!canvas) {
       onChange(null);
       return;
     }
-    const signature = canvas.toDataURL("image/png");
-    setHasSignature(true);
-    onChange(signature);
+    publishSignature(canvas);
   }
 
   function clearSignature() {
@@ -76,8 +87,8 @@ export function ClientSignaturePad({ onChange }: Props) {
     const context = canvas?.getContext("2d");
     if (canvas && context) context.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     drawing.current = false;
-    strokeHasInk.current = false;
-    signatureExists.current = false;
+    lastPoint.current = null;
+    strokeLength.current = 0;
     setHasSignature(false);
     onChange(null);
   }
@@ -90,6 +101,7 @@ export function ClientSignaturePad({ onChange }: Props) {
           width={CANVAS_WIDTH}
           height={CANVAS_HEIGHT}
           aria-label="Client signature area"
+          aria-describedby="client-signature-hint"
           className="block h-36 w-full touch-none sm:h-40"
           onPointerDown={startDrawing}
           onPointerMove={continueDrawing}
@@ -98,7 +110,11 @@ export function ClientSignaturePad({ onChange }: Props) {
         />
       </div>
       <div className="mt-2 flex items-center justify-between gap-3">
-        <p className="text-xs text-[#6b7280]">Sign above using a finger or stylus.</p>
+        <p id="client-signature-hint" className="text-xs text-[#6b7280]">
+          {hasSignature
+            ? "Signature captured."
+            : "Sign above using a finger or stylus."}
+        </p>
         <button
           type="button"
           onClick={clearSignature}

@@ -28,17 +28,24 @@ vi.mock("@/lib/s3BookingSignatures", () => ({
   saveBookingSignature: mocks.saveBookingSignature,
   deleteBookingSignature: mocks.deleteBookingSignature,
 }));
-vi.mock("@/lib/bookingDeliveryRewards", () => ({
-  awardDeliveredBooking: mocks.awardDeliveredBooking,
-}));
+vi.mock("@/lib/bookingDeliveryRewards", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/bookingDeliveryRewards")
+  >("@/lib/bookingDeliveryRewards");
+  return {
+    ...actual,
+    awardDeliveredBooking: mocks.awardDeliveredBooking,
+  };
+});
 vi.mock("@/lib/email/bookingNotifications", () => ({
   notifyAfterBookingUpdate: mocks.notifyAfterBookingUpdate,
 }));
 
 import { POST } from "./route";
 
-const signature =
-  `data:image/png;base64,${Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64")}`;
+const signaturePng = Buffer.alloc(512, 1);
+Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(signaturePng);
+const signature = `data:image/png;base64,${signaturePng.toString("base64")}`;
 
 function booking(overrides: Record<string, unknown> = {}) {
   return {
@@ -86,6 +93,11 @@ beforeEach(() => {
   mocks.saveBookingSignature.mockResolvedValue(
     "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png"
   );
+  mocks.awardDeliveredBooking.mockResolvedValue({
+    clientUserId: null,
+    loyaltyUserId: null,
+  });
+  mocks.notifyAfterBookingUpdate.mockResolvedValue(undefined);
 });
 
 describe("POST /api/bookings/[id]/confirmation", () => {
@@ -170,13 +182,51 @@ describe("POST /api/bookings/[id]/confirmation", () => {
       comments: "Clean and satisfactory.",
       confirmedAt: expect.any(String),
     });
-    expect(mocks.awardDeliveredBooking).toHaveBeenCalledTimes(1);
+    expect(mocks.awardDeliveredBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "SC-1001",
+        status: "READY",
+        signatureKey:
+          "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png",
+      })
+    );
     expect(mocks.notifyAfterBookingUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         previousStatus: "READY",
         booking: expect.objectContaining({ status: "DELIVERED" }),
       })
     );
+  });
+
+  it("returns a clear 409 when loyalty punch rolls delivery back", async () => {
+    const { DeliveryRewardError } = await import(
+      "@/lib/bookingDeliveryRewards"
+    );
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        booking({
+          status: "READY",
+          deliveryDriverId: "driver-mark",
+        })
+      )
+    );
+    mocks.awardDeliveredBooking.mockRejectedValue(
+      new DeliveryRewardError(
+        "Delivery could not be finished because loyalty punches failed. The stop was reopened — ask the client to sign again."
+      )
+    );
+
+    const response = await request({
+      status: "DELIVERED",
+      confirmed: true,
+      clientName: "Sarah Smith",
+      comments: "",
+      signature,
+    });
+    const payload = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(payload.error).toMatch(/ask the client to sign again/i);
   });
 
   it("does not complete delivery if the client confirmation is unchecked", async () => {

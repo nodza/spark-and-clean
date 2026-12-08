@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   punchOnce: vi.fn(),
   creditReferrerOnce: vi.fn(),
   deliveryClientId: vi.fn(),
+  deleteBookingSignature: vi.fn(),
   listDayVehiclesForDriver: vi.fn(),
   vehiclesByDriverId: vi.fn(),
 }));
@@ -70,6 +71,9 @@ vi.mock("@/lib/s3RugPhotos", () => ({
       if (trimmed.startsWith("/") || /^https?:\/\//.test(trimmed)) return [trimmed];
       return [];
     }),
+}));
+vi.mock("@/lib/s3BookingSignatures", () => ({
+  deleteBookingSignature: mocks.deleteBookingSignature,
 }));
 vi.mock("@/lib/bookingSignatureAccess", () => ({
     bookingSignaturesForSession: async (booking: unknown) => booking,
@@ -324,16 +328,25 @@ describe("PATCH /api/bookings/[id] loyalty punch", () => {
 
   it("restores the previous status when the punch cannot be saved", async () => {
     mocks.punchOnce.mockRejectedValue(new Error("Could not award the loyalty punch."));
+    mocks.deleteBookingSignature.mockResolvedValue(undefined);
 
     const res = await patch({ status: "DELIVERED" });
     const payload = await res.json();
 
-    expect(res.status).toBe(500);
-    expect(payload.error).toBe("Could not award the loyalty punch.");
+    expect(res.status).toBe(409);
+    expect(payload.error).toBe(
+      "Delivery could not be finished because loyalty punches failed. The stop was reopened — ask the client to sign again."
+    );
     expect(mocks.creditReferrerOnce).not.toHaveBeenCalled();
     expect(mocks.bookingUpdateOne).toHaveBeenCalledWith(
       { id: "SC-SARAH", status: "DELIVERED" },
-      { $set: { status: "READY" } }
+      {
+        $set: { status: "READY" },
+        $unset: { deliveryConfirmation: "" },
+      }
+    );
+    expect(mocks.deleteBookingSignature).toHaveBeenCalledWith(
+      "booking-signatures/2026/10/22222222-2222-4222-8222-222222222222.png"
     );
   });
 
@@ -528,10 +541,10 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
     expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
       { id: "SC-SARAH" },
       {
-        $set: {
+        $set: expect.objectContaining({
           "rug.color": "Blue and cream",
           "rug.specialNotes": "Loose fringe",
-        },
+        }),
       },
       { new: true, runValidators: true }
     );
@@ -554,12 +567,68 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
     expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
       { id: "SC-SARAH" },
       {
-        $set: {
+        $set: expect.objectContaining({
           "rug.color": "Blue",
           "rug.specialNotes": "Loose fringe",
-        },
+        }),
       },
       { new: true, runValidators: true }
+    );
+  });
+
+  it("updates colour on the chosen rug line without rewriting sibling rugs", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          rugs: [
+            {
+              id: "line-a",
+              type: "Persian",
+              areaSqM: 6,
+              addOns: { odourRemoval: false, stainProtection: false },
+              estimatedPriceMin: 720,
+              estimatedPriceMax: 864,
+            },
+            {
+              id: "line-b",
+              type: "Kilim",
+              areaSqM: 2,
+              addOns: { odourRemoval: false, stainProtection: false },
+              estimatedPriceMin: 160,
+              estimatedPriceMax: 192,
+            },
+          ],
+        })
+      )
+    );
+
+    const res = await patch({
+      rugId: "line-b",
+      rugColor: "Red",
+      specialNotes: "Corner wear",
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: {
+          "rugs.$[rugLine].color": "Red",
+          "rugs.$[rugLine].specialNotes": "Corner wear",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+        arrayFilters: [{ "rugLine.id": "line-b" }],
+      }
     );
   });
 

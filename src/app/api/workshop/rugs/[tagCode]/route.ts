@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bookingRugs } from "@/lib/bookingRugs";
 import { connectDB } from "@/lib/mongodb";
 import { getSession } from "@/lib/session";
 import { Booking } from "@/models/Booking";
@@ -57,22 +58,29 @@ async function findCurrentTaggedBooking(tagCode: string) {
   const selection = {
     id: 1,
     rug: 1,
+    rugs: 1,
     addOns: 1,
+    estimatedPriceMin: 1,
+    estimatedPriceMax: 1,
+    measuredQuote: 1,
     notes: 1,
     deactivatedAt: 1,
   } as const;
+  const tagMatch = {
+    $or: [{ "rug.tagCode": tagCode }, { "rugs.tagCode": tagCode }],
+  };
 
   if (asset?.currentBookingId) {
     const current = await Booking.findOne({
       id: asset.currentBookingId,
-      "rug.tagCode": tagCode,
+      ...tagMatch,
     })
       .select(selection)
       .lean();
     if (current) return current;
   }
 
-  return Booking.findOne({ "rug.tagCode": tagCode })
+  return Booking.findOne(tagMatch)
     .select(selection)
     .sort({ updatedAt: -1 })
     .lean();
@@ -110,17 +118,25 @@ export async function GET(_request: Request, { params }: Params) {
           .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
       : [];
 
+    const lines = bookingRugs(
+      booking as Parameters<typeof bookingRugs>[0]
+    );
+    const line =
+      lines.find(
+        (rug) => rug.tagCode?.trim().toUpperCase() === tagCode
+      ) ?? lines[0];
+
     return NextResponse.json({
       rug: {
         bookingId: booking.id,
         tagCode,
-        type: booking.rug.type,
-        color: booking.rug.color ?? "",
-        specialNotes: booking.rug.specialNotes ?? "",
-        widthM: booking.rug.widthM ?? null,
-        lengthM: booking.rug.lengthM ?? null,
-        areaSqM: booking.rug.areaSqM ?? null,
-        addOns: booking.addOns ?? {},
+        type: line?.type || booking.rug.type,
+        color: line?.color ?? booking.rug.color ?? "",
+        specialNotes: line?.specialNotes ?? booking.rug.specialNotes ?? "",
+        widthM: line?.widthM ?? booking.rug.widthM ?? null,
+        lengthM: line?.lengthM ?? booking.rug.lengthM ?? null,
+        areaSqM: line?.areaSqM ?? booking.rug.areaSqM ?? null,
+        addOns: line?.addOns ?? booking.addOns ?? {},
         notes,
       },
       activity: activity.map((entry) =>

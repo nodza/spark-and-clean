@@ -20,8 +20,9 @@ import {
 import { isClientRole, isFullAccount } from "@/types/user";
 import { PASSWORD_CHANGE_REQUIRED_MESSAGE } from "@/lib/accessControl";
 import type { BookingStatus } from "@/types/booking";
+import { bookingRugs } from "@/lib/bookingRugs";
 import {
-  hasRugTagCode,
+  everyRugTagged,
   isVanCollectStatus,
   technicianFieldUpdate,
 } from "@/lib/fieldStatus";
@@ -33,7 +34,10 @@ import { commitMeasuredSize } from "@/lib/measuredPrice";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
 import { healInvoiceSettlement } from "@/lib/payments/ledger";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
-import { awardDeliveredBooking } from "@/lib/bookingDeliveryRewards";
+import {
+  awardDeliveredBooking,
+  DeliveryRewardError,
+} from "@/lib/bookingDeliveryRewards";
 import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
 import { isOfficeCollect } from "@/lib/handover";
 import { notifyDriverAssigned } from "@/lib/email/staffNotifications";
@@ -328,6 +332,8 @@ export async function PATCH(request: Request, { params }: Params) {
       | { widthM?: unknown; lengthM?: unknown; tagCode?: unknown }
       | null
       | undefined;
+    const rugLines = bookingRugs(existing as Parameters<typeof bookingRugs>[0]);
+    const rugsTagged = everyRugTagged(rugLines);
     const collectionConfirmation = existing.collectionConfirmation as
       | { signatureKey?: unknown; driverName?: unknown; confirmedAt?: unknown }
       | null
@@ -388,10 +394,15 @@ export async function PATCH(request: Request, { params }: Params) {
       session.role === "technician" &&
       wantsStatus &&
       body.status === "COLLECTED" &&
-      !hasRugTagCode(existingRug?.tagCode)
+      !rugsTagged
     ) {
       return NextResponse.json(
-        { error: "Attach a rug tag before marking this job collected." },
+        {
+          error:
+            rugLines.length > 1
+              ? "Tag every rug before marking this job collected."
+              : "Attach a rug tag before marking this job collected.",
+        },
         { status: 409 }
       );
     }
@@ -399,7 +410,31 @@ export async function PATCH(request: Request, { params }: Params) {
     const $set: Record<string, unknown> = {};
     const $unset: Record<string, ""> = {};
 
+    let pickupArrayFilters: Record<string, unknown>[] | undefined;
     if (wantsPickupDetails) {
+      const requestedRugId =
+        typeof body.rugId === "string" ? body.rugId.trim() : "";
+      const pickupRugId =
+        requestedRugId || (rugLines.length === 1 ? rugLines[0].id : "");
+      if (!pickupRugId) {
+        return NextResponse.json(
+          { error: "Choose which rug to update." },
+          { status: 400 }
+        );
+      }
+      const pickupIndex = rugLines.findIndex((line) => line.id === pickupRugId);
+      if (pickupIndex < 0) {
+        return NextResponse.json(
+          { error: "That rug is not on this booking." },
+          { status: 400 }
+        );
+      }
+      const storedList =
+        Array.isArray((existing as { rugs?: unknown }).rugs) &&
+        ((existing as { rugs?: unknown[] }).rugs?.length ?? 0) > 0;
+
+      let nextColor: string | undefined;
+      let nextNotes: string | undefined;
       if (Object.prototype.hasOwnProperty.call(body, "rugColor")) {
         if (
           typeof body.rugColor !== "string" ||
@@ -407,7 +442,7 @@ export async function PATCH(request: Request, { params }: Params) {
         ) {
           return NextResponse.json({ error: "Invalid rug color" }, { status: 400 });
         }
-        $set["rug.color"] = body.rugColor.trim();
+        nextColor = body.rugColor.trim();
       }
       if (Object.prototype.hasOwnProperty.call(body, "specialNotes")) {
         if (
@@ -419,7 +454,28 @@ export async function PATCH(request: Request, { params }: Params) {
             { status: 400 }
           );
         }
-        $set["rug.specialNotes"] = body.specialNotes.trim();
+        nextNotes = body.specialNotes.trim();
+      }
+
+      if (storedList) {
+        if (nextColor !== undefined) $set["rugs.$[rugLine].color"] = nextColor;
+        if (nextNotes !== undefined) {
+          $set["rugs.$[rugLine].specialNotes"] = nextNotes;
+        }
+        pickupArrayFilters = [{ "rugLine.id": pickupRugId }];
+      } else {
+        $set.rugs = rugLines.map((line, index) => {
+          if (index !== pickupIndex) return line;
+          return {
+            ...line,
+            ...(nextColor !== undefined ? { color: nextColor } : {}),
+            ...(nextNotes !== undefined ? { specialNotes: nextNotes } : {}),
+          };
+        });
+      }
+      if (pickupIndex === 0) {
+        if (nextColor !== undefined) $set["rug.color"] = nextColor;
+        if (nextNotes !== undefined) $set["rug.specialNotes"] = nextNotes;
       }
     }
 
@@ -445,7 +501,7 @@ export async function PATCH(request: Request, { params }: Params) {
         lengthProvided,
         widthM: widthProvided ? body.widthM : undefined,
         lengthM: lengthProvided ? body.lengthM : undefined,
-        tagCode: existingRug?.tagCode,
+        allRugsTagged: rugsTagged,
       }) : null;
       if (decision && !decision.ok) {
         return NextResponse.json({ error: decision.error }, { status: decision.status });
@@ -572,6 +628,7 @@ export async function PATCH(request: Request, { params }: Params) {
       doc = (await Booking.findOneAndUpdate({ id }, update, {
         new: true,
         runValidators: true,
+        ...(pickupArrayFilters ? { arrayFilters: pickupArrayFilters } : {}),
       }).lean()) as Record<string, unknown> | null;
     }
 
@@ -587,6 +644,10 @@ export async function PATCH(request: Request, { params }: Params) {
         userId: existing.userId,
         customer: existing.customer as { email?: unknown } | null | undefined,
         status: String(existing.status),
+        signatureKey:
+          typeof deliveryConfirmation?.signatureKey === "string"
+            ? deliveryConfirmation.signatureKey
+            : null,
       });
       clientUserId = rewards.clientUserId;
       loyaltyUserId = rewards.loyaltyUserId;
@@ -635,6 +696,9 @@ export async function PATCH(request: Request, { params }: Params) {
   } catch (err) {
     if (isHttpError(err)) {
       return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    if (err instanceof DeliveryRewardError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
     }
     const message = err instanceof Error ? err.message : "Failed to update booking";
     return NextResponse.json({ error: message }, { status: 500 });

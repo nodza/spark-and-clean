@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   presign: vi.fn(),
@@ -30,6 +30,10 @@ const source = {
 };
 
 describe("booking signature access", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("adds expiring signature URLs only for full admins", async () => {
     mocks.presign
       .mockResolvedValueOnce("https://signed.example/collection")

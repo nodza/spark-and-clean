@@ -144,7 +144,7 @@ export function Step1Details({
         </div>
       )}
 
-      <div className="border-t border-[#eceef1] pt-4">
+      <div id="rug-dimensions" className="border-t border-[#eceef1] pt-4">
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <div className="text-[14px] font-bold text-navy">Dimensions</div>
           <div className="rounded-full bg-[#f2f3f6] px-2 py-0.5 text-[11px] font-semibold text-[#9aa0a6]">

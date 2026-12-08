@@ -6,7 +6,8 @@ import { getSession } from "@/lib/session";
 import { toClientBooking } from "@/lib/serialize";
 import { isHttpError } from "@/lib/adminAuth";
 import { technicianOwnsJob, effectiveDeliveryDriverId } from "@/lib/deliverySchedule";
-import { hasRugTagCode } from "@/lib/fieldStatus";
+import { bookingRugs } from "@/lib/bookingRugs";
+import { everyRugTagged } from "@/lib/fieldStatus";
 import {
   parseBookingSignature,
   parseDeliveryConfirmation,
@@ -15,7 +16,10 @@ import {
   deleteBookingSignature,
   saveBookingSignature,
 } from "@/lib/s3BookingSignatures";
-import { awardDeliveredBooking } from "@/lib/bookingDeliveryRewards";
+import {
+  awardDeliveredBooking,
+  DeliveryRewardError,
+} from "@/lib/bookingDeliveryRewards";
 import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
 import type { BookingStatus } from "@/types/booking";
 
@@ -116,14 +120,15 @@ export async function POST(request: Request, { params }: Params) {
         { status: 409 }
       );
     }
-    if (
-      status === "COLLECTED" &&
-      !hasRugTagCode(
-        (existing.rug as { tagCode?: unknown } | undefined)?.tagCode
-      )
-    ) {
+    const rugLines = bookingRugs(existing as Parameters<typeof bookingRugs>[0]);
+    if (status === "COLLECTED" && !everyRugTagged(rugLines)) {
       return NextResponse.json(
-        { error: "Attach a rug tag before completing collection." },
+        {
+          error:
+            rugLines.length > 1
+              ? "Tag every rug before completing collection."
+              : "Attach a rug tag before completing collection.",
+        },
         { status: 409 }
       );
     }
@@ -210,18 +215,26 @@ export async function POST(request: Request, { params }: Params) {
     }
 
     if (status === "DELIVERED") {
-      const rewards = await awardDeliveredBooking({
-        id: String(existing.id),
-        userId: existing.userId,
-        customer: existing.customer as { email?: unknown } | null | undefined,
-        status: String(existing.status),
-      });
-      await notifyAfterBookingUpdate({
-        previousStatus: String(existing.status ?? ""),
-        booking: toClientBooking(updated as Record<string, unknown>),
-        clientUserId: rewards.clientUserId,
-        loyaltyUserId: rewards.loyaltyUserId,
-      });
+      try {
+        const rewards = await awardDeliveredBooking({
+          id: String(existing.id),
+          userId: existing.userId,
+          customer: existing.customer as { email?: unknown } | null | undefined,
+          status: String(existing.status),
+          signatureKey,
+        });
+        await notifyAfterBookingUpdate({
+          previousStatus: String(existing.status ?? ""),
+          booking: toClientBooking(updated as Record<string, unknown>),
+          clientUserId: rewards.clientUserId,
+          loyaltyUserId: rewards.loyaltyUserId,
+        });
+      } catch (err) {
+        if (err instanceof DeliveryRewardError) {
+          return NextResponse.json({ error: err.message }, { status: 409 });
+        }
+        throw err;
+      }
     }
 
     return NextResponse.json({
@@ -230,6 +243,9 @@ export async function POST(request: Request, { params }: Params) {
   } catch (err) {
     if (isHttpError(err)) {
       return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    if (err instanceof DeliveryRewardError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
     }
     const message =
       err instanceof Error ? err.message : "Failed to save stop confirmation";
