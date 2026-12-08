@@ -12,6 +12,7 @@ import {
   Phone,
   ShieldAlert,
 } from "lucide-react";
+import { RugConditionNotices } from "@/components/booking/RugConditionNotices";
 import { RugPhotoGallery } from "@/components/booking/RugPhotoGallery";
 import { TechAppShell } from "@/components/layout/TechAppShell";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,14 @@ import { cn } from "@/lib/utils";
 import { telHref } from "@/lib/phone";
 import { FieldMessagesPanel } from "@/components/booking/FieldMessagesPanel";
 import { bookingRugs } from "@/lib/bookingRugs";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   everyRugTagged,
   isVanCollectStatus,
@@ -513,6 +522,7 @@ function JobContent({
   onBack: () => void;
 }) {
   const [savingPickupDetails, setSavingPickupDetails] = useState(false);
+  const [collectNoticeOpen, setCollectNoticeOpen] = useState(false);
 
   const phone = booking.customer.phone?.trim() ?? "";
   const phoneHref = phone ? telHref(phone) : null;
@@ -550,6 +560,7 @@ function JobContent({
 
   function submitCollect() {
     if (busy) return;
+    setCollectNoticeOpen(false);
     onStatusUpdate("COLLECTED");
   }
   const needsTag = canCollect && !hasTagCode && !busy;
@@ -584,8 +595,9 @@ function JobContent({
           disabled={busy || !hasTagCode}
           aria-busy={pendingStatus === "COLLECTED"}
           aria-describedby={needsTag ? "collect-tag-hint" : undefined}
+          aria-haspopup="dialog"
           onClick={() => {
-            if (hasTagCode) submitCollect();
+            if (hasTagCode) setCollectNoticeOpen(true);
           }}
           className={cn(actionButtonClass, "bg-navy hover:bg-[#001a6e] active:bg-[#000833]")}
         >
@@ -619,6 +631,47 @@ function JobContent({
 
   return (
     <TechAppShell activeTab="job" actionBar={actionBar}>
+      <Dialog
+        open={collectNoticeOpen && canCollect}
+        onOpenChange={setCollectNoticeOpen}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="max-h-[min(100dvh-2rem,36rem)] gap-4 overflow-y-auto rounded-2xl p-5 sm:max-w-md"
+        >
+          <DialogHeader className="space-y-1.5 text-left">
+            <DialogTitle className="text-xl font-extrabold tracking-tight text-navy">
+              Before the client signs
+            </DialogTitle>
+            <DialogDescription className="text-[13.5px] leading-relaxed text-[#6b7280]">
+              Hand them the phone. These are the same condition notes they accepted when they booked.
+            </DialogDescription>
+          </DialogHeader>
+          <RugConditionNotices
+            id="collection-rug-condition"
+            variant="collection"
+            showHeading={false}
+          />
+          <div className="flex flex-col gap-2">
+            <DialogClose asChild>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-center rounded-full border border-[#e3e7ed] bg-white text-[14px] font-extrabold text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2"
+              >
+                Back
+              </button>
+            </DialogClose>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={submitCollect}
+              className="flex h-[50px] w-full items-center justify-center rounded-full bg-navy text-[14.5px] font-extrabold text-white hover:bg-[#001a6e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              Confirm collection
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <div className="pb-2">
       <button
         type="button"
