@@ -158,7 +158,9 @@ export default function BookingWizard() {
   const [activeRugIndex, setActiveRugIndex] = useState(0);
   const [skippedSizeIds, setSkippedSizeIds] = useState<Record<string, boolean>>({});
   const activeRugIndexRef = useRef(0);
-  activeRugIndexRef.current = activeRugIndex;
+  useEffect(() => {
+    activeRugIndexRef.current = activeRugIndex;
+  }, [activeRugIndex]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [locatingAddress, setLocatingAddress] = useState(false);

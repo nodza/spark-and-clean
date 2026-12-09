@@ -25,6 +25,8 @@ vi.mock("@/models/WorkshopActivity", () => ({
   },
 }));
 
+import { GET, POST } from "./route";
+
 const tagCode = "SC-RUG-101";
 const workshopSession = {
   id: "507f1f77bcf86cd799439011",
@@ -116,7 +118,6 @@ describe("/api/workshop/rugs/[tagCode]", () => {
   });
 
   it("only lets workshop accounts look up the rug", async () => {
-    const { GET } = await import("./route");
     getSession.mockResolvedValue(null);
     expect(
       (
@@ -139,7 +140,6 @@ describe("/api/workshop/rugs/[tagCode]", () => {
   });
 
   it("returns rug details and internal notes without customer or payment data", async () => {
-    const { GET } = await import("./route");
     const response = await GET(request(), {
       params: Promise.resolve({ tagCode: tagCode.toLowerCase() }),
     });
@@ -162,7 +162,6 @@ describe("/api/workshop/rugs/[tagCode]", () => {
   });
 
   it("adds an immutable actor-attributed record without changing the booking", async () => {
-    const { POST } = await import("./route");
     const response = await POST(request("POST", { action: "CLEANED" }), {
       params: Promise.resolve({ tagCode }),
     });
@@ -186,7 +185,6 @@ describe("/api/workshop/rugs/[tagCode]", () => {
   });
 
   it("blocks account password setup from workshop activity", async () => {
-    const { POST } = await import("./route");
     getSession.mockResolvedValue({
       ...workshopSession,
       mustChangePassword: true,
