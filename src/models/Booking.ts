@@ -147,12 +147,6 @@ const BookingRugSchema = new Schema(
     areaSqM: { type: Number, required: true, min: 0 },
     photos: { type: [String], default: [] },
     labelPhotos: { type: [String], default: [] },
-    color: { type: String, trim: true, maxlength: MAX_RUG_COLOR_LEN },
-    specialNotes: {
-      type: String,
-      trim: true,
-      maxlength: MAX_RUG_SPECIAL_NOTES_LEN,
-    },
     addOns: { type: AddOnsSchema, default: () => ({}) },
     estimatedPriceMin: { type: Number, required: true, min: 0 },
     estimatedPriceMax: { type: Number, required: true, min: 0 },

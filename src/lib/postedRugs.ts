@@ -3,10 +3,6 @@ import {
   MAX_RUG_SPECIAL_NOTES_LEN,
 } from "@/lib/bookingFieldLimits";
 import { MAX_RUGS_PER_BOOKING, newBookingRugId } from "@/lib/bookingRugs";
-import {
-  MAX_RUG_COLOR_LEN,
-  MAX_RUG_SPECIAL_NOTES_LEN,
-} from "@/lib/bookingFieldLimits";
 import { parseRugPhotoKeys } from "@/lib/rugPhotos";
 import type { RugAddOns } from "@/types/booking";
 
@@ -19,8 +15,6 @@ export type PostedRugLine = {
   lengthM: number | null;
   photos: string[];
   labelPhotos: string[];
-  color?: string;
-  specialNotes?: string;
   addOns: RugAddOns;
 };
 
@@ -107,21 +101,6 @@ export function parsePostedRugs(
         error: "Rug photos must be images uploaded for this booking.",
       };
     }
-    const color = typeof raw.color === "string" ? raw.color.trim() : "";
-    const specialNotes =
-      typeof raw.specialNotes === "string" ? raw.specialNotes.trim() : "";
-    if (raw.color !== undefined && typeof raw.color !== "string") {
-      return { ok: false, error: "Invalid rug color" };
-    }
-    if (color.length > MAX_RUG_COLOR_LEN) {
-      return { ok: false, error: "Invalid rug color" };
-    }
-    if (raw.specialNotes !== undefined && typeof raw.specialNotes !== "string") {
-      return { ok: false, error: "Special notes must be 1000 characters or fewer." };
-    }
-    if (specialNotes.length > MAX_RUG_SPECIAL_NOTES_LEN) {
-      return { ok: false, error: "Special notes must be 1000 characters or fewer." };
-    }
     let id = readId(raw.id);
     while (seen.has(id)) id = newBookingRugId();
     seen.add(id);
@@ -134,8 +113,6 @@ export function parsePostedRugs(
       lengthM: readMeters(raw.lengthM),
       photos: photos ?? [],
       labelPhotos: labelPhotos ?? [],
-      ...(color ? { color } : {}),
-      ...(specialNotes ? { specialNotes } : {}),
       addOns: readAddOns(raw.addOns),
     });
   }
