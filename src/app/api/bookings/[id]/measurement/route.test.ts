@@ -222,11 +222,13 @@ describe("PATCH /api/bookings/[id]/measurement", () => {
     const update = mocks.bookingFindOneAndUpdate.mock.calls[0][1] as {
       $set: Record<string, unknown>;
     };
-    const rugs = update.$set.rugs as { id: string; widthM: number; lengthM: number }[];
-    expect(rugs.map((line) => [line.id, line.widthM, line.lengthM])).toEqual([
-      ["line-a", 2, 3],
-      ["line-b", 1, 1],
-    ]);
+    const options = mocks.bookingFindOneAndUpdate.mock.calls[0][2] as {
+      arrayFilters?: Record<string, unknown>[];
+    };
+    expect(update.$set.rugs).toBeUndefined();
+    expect(options.arrayFilters).toEqual([{ "rugLine.id": "line-b" }]);
+    expect(update.$set["rugs.$[rugLine].widthM"]).toBe(1);
+    expect(update.$set["rugs.$[rugLine].lengthM"]).toBe(1);
     expect(update.$set["rug.widthM"]).toBeUndefined();
   });
 });

@@ -117,10 +117,12 @@ export function LocationPinMapCanvas({
   const longitudeRef = useRef(longitude);
   const onCommitRef = useRef(onCommit);
   const onRejectRef = useRef(onReject);
-  latitudeRef.current = latitude;
-  longitudeRef.current = longitude;
-  onCommitRef.current = onCommit;
-  onRejectRef.current = onReject;
+  useEffect(() => {
+    latitudeRef.current = latitude;
+    longitudeRef.current = longitude;
+    onCommitRef.current = onCommit;
+    onRejectRef.current = onReject;
+  });
 
   useEffect(() => {
     let active = true;

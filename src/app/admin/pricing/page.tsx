@@ -173,8 +173,11 @@ function AdminPricingList() {
   }, []);
 
   useEffect(() => {
-    if (ready && isAdmin) void load();
-    if (ready && !isAdmin) setLoading(false);
+    const timer = window.setTimeout(() => {
+      if (ready && isAdmin) void load();
+      if (ready && !isAdmin) setLoading(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [ready, isAdmin, load]);
 
   const pagination = useMemo(

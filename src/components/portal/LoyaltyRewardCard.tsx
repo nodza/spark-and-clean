@@ -22,7 +22,7 @@ export function LoyaltyRewardCard({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoadingLoyalty(true);
+    const timer = window.setTimeout(() => setLoadingLoyalty(true), 0);
 
     const punchesRequest = fetch("/api/auth/me", {
       credentials: "include",
@@ -61,6 +61,7 @@ export function LoyaltyRewardCard({ refreshKey = 0 }: { refreshKey?: number }) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [refreshKey]);
 

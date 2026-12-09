@@ -189,6 +189,40 @@ function RugPhotoCard({
   );
 }
 
+function SignatureEvidenceCard({
+  title,
+  signatureUrl,
+  details,
+}: {
+  title: string;
+  signatureUrl?: string;
+  details: ReactNode;
+}) {
+  return (
+    <div className="ds-card">
+      <div className="text-card-title" style={{ color: "#000b49" }}>
+        {title}
+      </div>
+      <div className="mt-[10px] text-body" style={{ color: "#32373c" }}>
+        {details}
+      </div>
+      {signatureUrl ? (
+        <div className="mt-[14px]">
+          <RugPhotoGallery
+            title={title}
+            label="Client signature"
+            photos={[signatureUrl]}
+          />
+        </div>
+      ) : (
+        <p className="text-meta mt-[8px]" style={{ color: "#9aa0a6" }}>
+          No signature recorded
+        </p>
+      )}
+    </div>
+  );
+}
+
 function formatCollectionLong(value: string) {
   return formatBookingCollection(value, "PPP");
 }
@@ -402,7 +436,11 @@ export default function AdminBookingDetail() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoadState(booking ? "ready" : "loading");
+    const timer = window.setTimeout(() => {
+      setLoadState(booking ? "ready" : "loading");
+      void loadNotes();
+      void loadWorkshopActivity();
+    }, 0);
 
     void fetch("/api/drivers", { credentials: "include" })
       .then((r) => r.json())
@@ -429,11 +467,9 @@ export default function AdminBookingDetail() {
         if (!cancelled) setLoadState("missing");
       });
 
-    void loadNotes();
-    void loadWorkshopActivity();
-
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
     // Show cached row immediately; refresh this id from S1 without refetching the full list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -442,8 +478,8 @@ export default function AdminBookingDetail() {
   useEffect(() => {
     const assignedId = booking?.assignedDriverId;
     if (!assignedId || drivers.some((driver) => driver.id === assignedId)) {
-      setInactiveAssigned(null);
-      return;
+      const timer = window.setTimeout(() => setInactiveAssigned(null), 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;
@@ -483,79 +519,98 @@ export default function AdminBookingDetail() {
         .join("\n")
     : null;
 
+  const hasBooking = Boolean(booking);
+  const bookingId = booking?.id;
+  const deliveryDateValue = booking?.deliveryDate;
+  const deliverySlotValue = booking?.deliverySlot;
+  const deliveryDriverIdValue = booking?.deliveryDriverId;
+  const assignedDriverIdValue = booking?.assignedDriverId;
+  const bookingStatus = booking?.status;
+
   useEffect(() => {
-    if (!booking) return;
-    if (hasDeliverySchedule(booking)) {
-      setDeliveryDate(bookingCalendarDate(booking.deliveryDate!) ?? "");
-      setDeliverySlot(
-        booking.deliverySlot === "AFTERNOON" ? "AFTERNOON" : "MORNING"
-      );
-      setDeliveryDriverId(effectiveDeliveryDriverId(booking) || "unassigned");
-      return;
-    }
-    setDeliveryDate(localCalendarDate());
-    setDeliverySlot("MORNING");
-    setDeliveryDriverId(booking.assignedDriverId || "unassigned");
+    if (!hasBooking) return;
+    const timer = window.setTimeout(() => {
+      const schedule = {
+        deliveryDate: deliveryDateValue,
+        deliverySlot: deliverySlotValue,
+        deliveryDriverId: deliveryDriverIdValue,
+        assignedDriverId: assignedDriverIdValue,
+      };
+      if (hasDeliverySchedule(schedule)) {
+        setDeliveryDate(bookingCalendarDate(deliveryDateValue!) ?? "");
+        setDeliverySlot(
+          deliverySlotValue === "AFTERNOON" ? "AFTERNOON" : "MORNING"
+        );
+        setDeliveryDriverId(effectiveDeliveryDriverId(schedule) || "unassigned");
+        return;
+      }
+      setDeliveryDate(localCalendarDate());
+      setDeliverySlot("MORNING");
+      setDeliveryDriverId(assignedDriverIdValue || "unassigned");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [
-    booking?.id,
-    booking?.deliveryDate,
-    booking?.deliverySlot,
-    booking?.deliveryDriverId,
-    booking?.assignedDriverId,
-    booking?.status,
+    hasBooking,
+    bookingId,
+    deliveryDateValue,
+    deliverySlotValue,
+    deliveryDriverIdValue,
+    assignedDriverIdValue,
+    bookingStatus,
   ]);
 
   useEffect(() => {
-    if (!booking) {
-      setDayVehicles([]);
-      return;
-    }
-    const deliveryLeg =
-      booking.status === "READY" && hasDeliverySchedule(booking);
-    const driverId = deliveryLeg
-      ? effectiveDeliveryDriverId(booking)
-      : booking.assignedDriverId?.trim();
-    const dayRaw = deliveryLeg
-      ? booking.deliveryDate
-      : booking.collectionDate;
-    const day = dayRaw ? bookingCalendarDate(dayRaw) : null;
-    if (!driverId || !day) {
-      setDayVehicles([]);
-      return;
-    }
-
-    // Detail GET/PATCH already resolved the day log (including none).
-    if (dayVehiclesFromPayload) {
-      setDayVehicles(booking?.dayVehicles ?? []);
-      return;
-    }
-
-    // List-cache row has no dayVehicles — load Day sheet for this date.
-    setDayVehicles([]);
     let cancelled = false;
-    void fetch(
-      `/api/admin/vehicle-days?date=${encodeURIComponent(day)}`,
-      { credentials: "include" }
-    )
-      .then(async (res) => {
-        const data = (await res.json().catch(() => ({}))) as {
-          entries?: ClientVehicleDayUse[];
-        };
-        if (!res.ok || cancelled) return;
-        const rows = Array.isArray(data.entries) ? data.entries : [];
-        setDayVehicles(
-          rows
-            .filter((row) => row.driverId === driverId)
-            .map((row) => ({ label: row.label, plate: row.plate }))
-            .filter((row) => row.label.trim() || row.plate.trim())
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setDayVehicles([]);
-      });
+    const timer = window.setTimeout(() => {
+      if (!booking) {
+        setDayVehicles([]);
+        return;
+      }
+      const deliveryLeg =
+        booking.status === "READY" && hasDeliverySchedule(booking);
+      const driverId = deliveryLeg
+        ? effectiveDeliveryDriverId(booking)
+        : booking.assignedDriverId?.trim();
+      const dayRaw = deliveryLeg
+        ? booking.deliveryDate
+        : booking.collectionDate;
+      const day = dayRaw ? bookingCalendarDate(dayRaw) : null;
+      if (!driverId || !day) {
+        setDayVehicles([]);
+        return;
+      }
+
+      if (dayVehiclesFromPayload) {
+        setDayVehicles(booking?.dayVehicles ?? []);
+        return;
+      }
+
+      setDayVehicles([]);
+      void fetch(
+        `/api/admin/vehicle-days?date=${encodeURIComponent(day)}`,
+        { credentials: "include" }
+      )
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            entries?: ClientVehicleDayUse[];
+          };
+          if (!res.ok || cancelled) return;
+          const rows = Array.isArray(data.entries) ? data.entries : [];
+          setDayVehicles(
+            rows
+              .filter((row) => row.driverId === driverId)
+              .map((row) => ({ label: row.label, plate: row.plate }))
+              .filter((row) => row.label.trim() || row.plate.trim())
+          );
+        })
+        .catch(() => {
+          if (!cancelled) setDayVehicles([]);
+        });
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [
     booking,
@@ -885,6 +940,12 @@ export default function AdminBookingDetail() {
                                               next.standingVehicle,
                                             technician:
                                               row.technician ?? next.technician,
+                                            collectionConfirmation:
+                                              next.collectionConfirmation ??
+                                              row.collectionConfirmation,
+                                            deliveryConfirmation:
+                                              next.deliveryConfirmation ??
+                                              row.deliveryConfirmation,
                                           }
                                         : row
                                     ),
@@ -1078,6 +1139,50 @@ export default function AdminBookingDetail() {
                     <RugPhotoCard title="Label photos" photos={booking.rug.labelPhotos} />
                   </>
                 )}
+                <SignatureEvidenceCard
+                  title="Collection confirmation"
+                  signatureUrl={booking.collectionConfirmation?.signatureUrl}
+                  details={
+                    booking.collectionConfirmation ? (
+                      <>
+                        <p>
+                          Driver:{" "}
+                          {booking.collectionConfirmation.driverName || "Not recorded"}
+                        </p>
+                        <p className="text-meta mt-1" style={{ color: "#6b7280" }}>
+                          Signed: {formatNoteTime(booking.collectionConfirmation.signedAt)}
+                        </p>
+                      </>
+                    ) : (
+                      "No client collection confirmation on file."
+                    )
+                  }
+                />
+                <SignatureEvidenceCard
+                  title="Delivery confirmation"
+                  signatureUrl={booking.deliveryConfirmation?.signatureUrl}
+                  details={
+                    booking.deliveryConfirmation ? (
+                      <>
+                        <p>
+                          Client confirmed clean and satisfactory return:{" "}
+                          {booking.deliveryConfirmation.confirmed ? "Yes" : "No"}
+                        </p>
+                        <p className="mt-1">
+                          Client: {booking.deliveryConfirmation.clientName || "Not recorded"}
+                        </p>
+                        <p className="text-meta mt-1" style={{ color: "#6b7280" }}>
+                          Date: {formatNoteTime(booking.deliveryConfirmation.confirmedAt)}
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap">
+                          Comments: {booking.deliveryConfirmation.comments || "None"}
+                        </p>
+                      </>
+                    ) : (
+                      "No client delivery confirmation on file."
+                    )
+                  }
+                />
 
                 <div className="ds-card">
                   <div className="text-card-title" style={{ color: "#000b49" }}>

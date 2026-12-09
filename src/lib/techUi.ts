@@ -194,7 +194,9 @@ const SLOT_ORDER = { MORNING: 0, AFTERNOON: 1 } as const;
 
 export function sortJobsBySlotThenId<T extends Booking>(jobs: T[]): T[] {
   return [...jobs].sort((a, b) => {
-    const slot = SLOT_ORDER[a.collectionSlot] - SLOT_ORDER[b.collectionSlot];
+    const slot =
+      SLOT_ORDER[a.collectionSlot as keyof typeof SLOT_ORDER] -
+      SLOT_ORDER[b.collectionSlot as keyof typeof SLOT_ORDER];
     if (slot !== 0) return slot;
     return a.id.localeCompare(b.id);
   });
