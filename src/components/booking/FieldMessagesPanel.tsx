@@ -39,7 +39,9 @@ export function FieldMessagesPanel({
   const [sendError, setSendError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const onThreadLoadedRef = useRef(onThreadLoaded);
-  onThreadLoadedRef.current = onThreadLoaded;
+  useEffect(() => {
+    onThreadLoadedRef.current = onThreadLoaded;
+  }, [onThreadLoaded]);
 
   const load = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -78,12 +80,17 @@ export function FieldMessagesPanel({
   );
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    const interval = window.setInterval(
       () => void load({ silent: true }),
       FIELD_MESSAGE_POLL_MS
     );
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+    };
   }, [load]);
 
   const send = async () => {

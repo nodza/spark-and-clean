@@ -45,15 +45,18 @@ export default function TechMessagesPage() {
   }, []);
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    const interval = window.setInterval(
       () => void load({ silent: true }),
       FIELD_INBOX_POLL_MS
     );
     const onRead = () => void load({ silent: true });
     window.addEventListener("tech-field-messages-read", onRead);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
       window.removeEventListener("tech-field-messages-read", onRead);
     };
   }, [load]);

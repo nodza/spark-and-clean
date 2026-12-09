@@ -503,10 +503,12 @@ export default function AdminTechniciansPage() {
   };
 
   useEffect(() => {
-    if (ready && isFullAdmin) {
+    if (!ready || !isFullAdmin) return;
+    const timer = window.setTimeout(() => {
       void load();
       void fetchBookings({ silent: true });
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [ready, isFullAdmin, fetchBookings]);
 
   const resetForm = () => {

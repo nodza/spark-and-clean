@@ -73,14 +73,22 @@ export function RefundPaymentDialog({
   const [submitting, setSubmitting] = useState(false);
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
 
+  const resetKey = open ? (target?.providerRef ?? "open") : "closed";
+  const [seenResetKey, setSeenResetKey] = useState(resetKey);
+  if (seenResetKey !== resetKey) {
+    setSeenResetKey(resetKey);
+    if (open) {
+      setAmount("");
+      setReason("");
+      setReference("");
+      setError(null);
+      setField(null);
+      setSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     if (!open) return;
-    setAmount("");
-    setReason("");
-    setReference("");
-    setError(null);
-    setField(null);
-    setSubmitting(false);
     attempt.current = null;
   }, [open, target?.providerRef]);
 
