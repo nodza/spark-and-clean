@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
   title: "Page not found",
@@ -16,19 +15,19 @@ export default function NotFound() {
       >
         <h1
           id="page-not-found-title"
-          className="text-[22px] font-extrabold tracking-tight text-[#000b49]"
+          className="text-[22px] font-extrabold tracking-tight text-navy"
         >
           This page is not found
         </h1>
         <p className="mt-2 text-[14px] leading-relaxed text-[#6b7280]">
           The link may be mistyped, or this page may have moved.
         </p>
-        <Button
-          asChild
-          className="mt-6 min-h-11 rounded-full px-6 text-[14px] font-extrabold"
+        <Link
+          href="/"
+          className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-[#000b49] px-6 text-[14px] font-extrabold text-white transition-colors hover:bg-[#0a1a6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2"
         >
-          <Link href="/">Back to homepage</Link>
-        </Button>
+          Back to homepage
+        </Link>
       </section>
     </div>
   );
