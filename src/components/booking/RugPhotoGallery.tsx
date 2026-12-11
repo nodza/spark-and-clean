@@ -102,10 +102,13 @@ export function RugPhotoGallery({
   title,
   photos,
   label,
+  compact = false,
 }: {
   title: string;
   photos?: string[];
   label?: string;
+  /** Smaller thumbs for side-by-side item cards. */
+  compact?: boolean;
 }) {
   const visible = (photos ?? []).filter(isDisplayablePhotoUrl);
   const { photos: stable, noteBroken } = useStablePhotos(visible);
@@ -126,23 +129,44 @@ export function RugPhotoGallery({
       {label ? (
         <div className="mb-1.5 text-[11px] font-bold text-[#6b7280]">{label}</div>
       ) : null}
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <ul
+        className={
+          compact
+            ? "flex flex-wrap gap-1.5 md:gap-2"
+            : "grid grid-cols-2 gap-2 sm:grid-cols-3"
+        }
+      >
         {stable.map((photo, index) => (
-          <li key={photo.id} className="relative">
+          <li
+            key={photo.id}
+            className={
+              compact
+                ? "relative size-[96px] shrink-0 sm:size-[104px] md:size-[112px]"
+                : "relative"
+            }
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={photo.src}
               alt={`${title} ${index + 1}`}
-              className="h-28 w-full rounded-[10px] border border-[#f0f2f6] object-cover sm:h-32"
+              className={
+                compact
+                  ? "size-full rounded-[8px] border border-[#f0f2f6] object-cover"
+                  : "h-28 w-full rounded-[10px] border border-[#f0f2f6] object-cover sm:h-32"
+              }
               onError={() => noteBroken(photo.id)}
             />
             <button
               type="button"
               aria-label={`View ${title} ${index + 1}`}
               onClick={() => setOpenAt(index)}
-              className="absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className={
+                compact
+                  ? "absolute right-0.5 top-0.5 flex size-6 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  : "absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              }
             >
-              <Eye className="size-4" aria-hidden />
+              <Eye className={compact ? "size-3.5" : "size-4"} aria-hidden />
             </button>
           </li>
         ))}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookingRugs, LEGACY_RUG_ID } from "@/lib/bookingRugs";
+import { bookingRugs, LEGACY_RUG_ID, rugNamesLabel } from "@/lib/bookingRugs";
 import { toClientBooking } from "@/lib/serialize";
 
 describe("bookingRugs", () => {
@@ -118,6 +118,90 @@ describe("bookingRugs", () => {
       addOns: { odourRemoval: true, stainProtection: false },
       estimatedPriceMin: 100,
     });
+  });
+
+  it("fills missing first-line colour and notes from the singular rug", () => {
+    const lines = bookingRugs({
+      rug: {
+        type: "Persian",
+        color: "Navy",
+        specialNotes: "Loose fringe",
+        widthM: 2,
+        lengthM: 3,
+        areaSqM: 6,
+      },
+      rugs: [
+        {
+          id: "line-a",
+          type: "Persian",
+          widthM: 2,
+          lengthM: 3,
+          areaSqM: 6,
+          addOns: { odourRemoval: false, stainProtection: false },
+          estimatedPriceMin: 720,
+          estimatedPriceMax: 864,
+        },
+        {
+          id: "line-b",
+          type: "Kilim",
+          color: "Red",
+          widthM: 1,
+          lengthM: 2,
+          areaSqM: 2,
+          addOns: { odourRemoval: false, stainProtection: false },
+          estimatedPriceMin: 100,
+          estimatedPriceMax: 120,
+        },
+      ],
+      estimatedPriceMin: 820,
+      estimatedPriceMax: 984,
+    });
+
+    expect(lines[0]).toMatchObject({
+      color: "Navy",
+      specialNotes: "Loose fringe",
+    });
+    expect(lines[1]).toMatchObject({ color: "Red" });
+  });
+});
+
+describe("rugNamesLabel", () => {
+  it("names a single rug", () => {
+    expect(
+      rugNamesLabel({
+        rug: { type: "Persian", widthM: 2, lengthM: 3, areaSqM: 6 },
+      })
+    ).toBe("1 rug · Persian");
+  });
+
+  it("lists every type on a multi-rug booking", () => {
+    expect(
+      rugNamesLabel({
+        rug: { type: "Persian", widthM: 2, lengthM: 3, areaSqM: 6 },
+        rugs: [
+          {
+            id: "a",
+            type: "Persian",
+            widthM: 2,
+            lengthM: 3,
+            areaSqM: 6,
+            addOns: { odourRemoval: false, stainProtection: false },
+            estimatedPriceMin: 1,
+            estimatedPriceMax: 2,
+          },
+          {
+            id: "b",
+            type: "Kilim",
+            widthM: 1,
+            lengthM: 2,
+            areaSqM: 2,
+            addOns: { odourRemoval: false, stainProtection: false },
+            estimatedPriceMin: 1,
+            estimatedPriceMax: 2,
+          },
+        ],
+      })
+    ).toBe("2 rugs · Persian, Kilim");
   });
 });
 

@@ -108,8 +108,6 @@ export interface BookingRug {
   areaSqM: number;
   photos?: string[];
   labelPhotos?: string[];
-  color?: string;
-  specialNotes?: string;
   addOns: RugAddOns;
   estimatedPriceMin: number;
   estimatedPriceMax: number;

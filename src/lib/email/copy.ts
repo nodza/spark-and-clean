@@ -6,7 +6,7 @@ import { netSucceededCents } from "@/lib/payments/ledger";
 import { LOYALTY_PUNCHES_PER_REWARD, LOYALTY_REWARD_VALUE_CENTS } from "@/lib/promotion/loyaltyReward";
 import { formatEmailRand } from "@/lib/email/money";
 import { formatQuoteRange } from "@/lib/priceFormat";
-import { rugNamesLabel } from "@/lib/bookingRugs";
+import { bookingRugs, rugNamesLabel } from "@/lib/bookingRugs";
 import { bookingAddOnLabels, OPS_ADD_ON_COPY, rugDimensionLabel } from "@/lib/techUi";
 import type { Booking } from "@/types/booking";
 import type { EmailLedgerRow, EmailTimelineStep, TransactionalEmail } from "@/lib/email/layout";
@@ -82,9 +82,16 @@ function collectionWhen(booking: Booking): string {
 }
 
 function rugSummary(booking: Booking): string {
-  const addOns = bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY);
-  const size = rugDimensionLabel(booking.rug);
-  return [itemLabel(booking), size, addOns.join(", ")].filter(Boolean).join(" · ");
+  const lines = bookingRugs(booking);
+  if (lines.length <= 1) {
+    const rug = lines[0];
+    const addOns = bookingAddOnLabels(rug?.addOns ?? booking.addOns, OPS_ADD_ON_COPY);
+    const size = rugDimensionLabel(rug ?? booking.rug);
+    return [itemLabel(booking), size, addOns.join(", ")].filter(Boolean).join(" · ");
+  }
+  return lines
+    .map((line) => `${line.type?.trim() || "Rug"} · ${rugDimensionLabel(line)}`)
+    .join(" · ");
 }
 
 function itemLabel(booking: Booking): string {
@@ -288,8 +295,21 @@ export function deliveredEmail(
       value: formatEmailRand(gross),
     },
   ];
-  for (const label of bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY)) {
-    ledger.push({ label, value: "Included", tone: "good" });
+  const rugLines = bookingRugs(booking);
+  if (rugLines.length > 1) {
+    for (const [index, line] of rugLines.entries()) {
+      for (const label of bookingAddOnLabels(line.addOns, OPS_ADD_ON_COPY)) {
+        ledger.push({
+          label: `Rug ${index + 1} · ${label}`,
+          value: "Included",
+          tone: "good",
+        });
+      }
+    }
+  } else {
+    for (const label of bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY)) {
+      ledger.push({ label, value: "Included", tone: "good" });
+    }
   }
   ledger.push({ label: "Collection & delivery", value: "Free", tone: "good" });
   if (code && discount > 0) {

@@ -18,8 +18,6 @@ function rug(overrides: Partial<WizardRug>): WizardRug {
     areaSqM: 6,
     photos: [],
     labelPhotos: [],
-    color: "",
-    specialNotes: "",
     addOns: { odourRemoval: false, stainProtection: false },
     ...overrides,
   };
@@ -45,6 +43,30 @@ describe("patchWizardRug", () => {
     });
     expect(first.color).toBe("Blue");
     expect(first.specialNotes).toBe("Fringe");
+  });
+
+  it("keeps each rug's photos when another rug is patched", () => {
+    const first = patchWizardRug(emptyWizardRug(), {
+      rug: {
+        type: "Persian",
+        photos: ["bookings/tmp/a.jpg"],
+        labelPhotos: ["bookings/tmp/a-label.jpg"],
+      },
+    });
+    const second = patchWizardRug(emptyWizardRug(), {
+      rug: {
+        type: "Kilim",
+        photos: ["bookings/tmp/b.jpg"],
+        labelPhotos: [],
+      },
+    });
+    const firstAgain = patchWizardRug(first, {
+      rug: { color: "Navy" },
+    });
+    expect(firstAgain.photos).toEqual(["bookings/tmp/a.jpg"]);
+    expect(firstAgain.labelPhotos).toEqual(["bookings/tmp/a-label.jpg"]);
+    expect(second.photos).toEqual(["bookings/tmp/b.jpg"]);
+    expect(second.labelPhotos).toEqual([]);
   });
 });
 

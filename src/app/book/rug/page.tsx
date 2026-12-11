@@ -53,6 +53,12 @@ function latestBookingForEmail(bookings: Booking[], email: string): Booking | un
     )[0];
 }
 
+function submittedPhotoKeys(values: string[]): string[] {
+  return values.filter(
+    (value) => typeof value === "string" && !value.startsWith("blob:")
+  );
+}
+
 function submittedRugs(rugs: WizardRug[]): BookingRug[] {
   const quote = quoteWizardRugs(rugs);
   return rugs.map((rug, index) => ({
@@ -65,10 +71,8 @@ function submittedRugs(rugs: WizardRug[]): BookingRug[] {
     widthM: rug.widthM,
     lengthM: rug.lengthM,
     areaSqM: rug.areaSqM,
-    photos: rug.photos,
-    labelPhotos: rug.labelPhotos,
-    ...(rug.color.trim() ? { color: rug.color.trim() } : {}),
-    ...(rug.specialNotes.trim() ? { specialNotes: rug.specialNotes.trim() } : {}),
+    photos: submittedPhotoKeys(rug.photos),
+    labelPhotos: submittedPhotoKeys(rug.labelPhotos),
     addOns: rug.addOns,
     estimatedPriceMin: quote.lines[index]?.totalMin ?? 0,
     estimatedPriceMax: quote.lines[index]?.totalMax ?? 0,
@@ -160,9 +164,12 @@ export default function BookingWizard() {
   const [activeRugIndex, setActiveRugIndex] = useState(0);
   const [skippedSizeIds, setSkippedSizeIds] = useState<Record<string, boolean>>({});
   const activeRugIndexRef = useRef(0);
+  const activeRugIdRef = useRef(wizardRugs[0]?.id ?? "");
   useEffect(() => {
     activeRugIndexRef.current = activeRugIndex;
-  }, [activeRugIndex]);
+    const id = wizardRugs[activeRugIndex]?.id;
+    if (id) activeRugIdRef.current = id;
+  }, [activeRugIndex, wizardRugs]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [locatingAddress, setLocatingAddress] = useState(false);
@@ -290,8 +297,25 @@ export default function BookingWizard() {
     }
   }
 
+  const persistActiveRugFromForm = () => {
+    const rugId = activeRugIdRef.current;
+    setWizardRugs((prev) => {
+      const index = prev.findIndex((rug) => rug.id === rugId);
+      if (index < 0) return prev;
+      const next = [...prev];
+      next[index] = patchWizardRug(prev[index], {
+        rug: formData.rug,
+        addOns: formData.addOns,
+      });
+      return next;
+    });
+  };
+
   const nextStep = async () => {
     if (locatingRef.current) return;
+    if (step === 1 || step === 2) {
+      persistActiveRugFromForm();
+    }
     if (step === 1) {
       const invalid = wizardRugs.findIndex((rug) => {
         if (!rug.type.trim()) return true;
@@ -344,6 +368,9 @@ export default function BookingWizard() {
   };
 
   const prevStep = () => {
+    if (step === 1 || step === 2 || step === 4) {
+      persistActiveRugFromForm();
+    }
     setStep((s) => Math.max(s - 1, 1));
     window.scrollTo({ top: 0, behavior: "auto" });
   };
@@ -365,23 +392,46 @@ export default function BookingWizard() {
     });
 
   const showRug = (index: number) => {
-    const rug = wizardRugs[index];
-    if (!rug) return;
+    const target = wizardRugs[index];
+    if (!target) return;
+    const from = activeRugIndexRef.current;
+
+    // Persist the rug we're leaving from the live form (photos included) before
+    // Step2Photos remounts — its mount effect must not write to the old index.
+    if (from !== index) {
+      setWizardRugs((prev) => {
+        const next = [...prev];
+        if (next[from]) {
+          next[from] = patchWizardRug(next[from], {
+            rug: formData.rug,
+            addOns: formData.addOns,
+          });
+        }
+        return next;
+      });
+    }
+
+    // Sync refs before React re-renders children so photo sync hits this rug.
+    activeRugIndexRef.current = index;
+    activeRugIdRef.current = target.id;
     setActiveRugIndex(index);
-    setSizeSkipped(Boolean(skippedSizeIds[rug.id]));
+    setSizeSkipped(Boolean(skippedSizeIds[target.id]));
     setFormData((prev) => ({
       ...prev,
-      rug: wizardRugDetails(rug),
-      addOns: rug.addOns,
+      rug: wizardRugDetails(target),
+      addOns: target.addOns,
     }));
   };
 
   const updateFormData = (data: Partial<Booking>) => {
-    const index = activeRugIndexRef.current;
+    const rugId = activeRugIdRef.current;
     setWizardRugs((prev) => {
+      const index = prev.findIndex((rug) => rug.id === rugId);
+      const fallback = activeRugIndexRef.current;
+      const i = index >= 0 ? index : fallback;
+      if (i < 0 || i >= prev.length) return prev;
       const next = [...prev];
-      const current = next[index] ?? emptyWizardRug();
-      next[index] = patchWizardRug(current, {
+      next[i] = patchWizardRug(next[i], {
         rug: data.rug,
         addOns: data.addOns,
       });
@@ -395,7 +445,13 @@ export default function BookingWizard() {
   };
 
   const addRug = () => {
-    if (photoGate.busy || wizardRugs.length >= MAX_RUGS_PER_BOOKING) return;
+    if (
+      photoGate.busy ||
+      photoGate.failed ||
+      wizardRugs.length >= MAX_RUGS_PER_BOOKING
+    ) {
+      return;
+    }
     const current = wizardRugs[activeRugIndex];
     if (!current?.type) {
       setShowTypeError(true);
@@ -414,8 +470,22 @@ export default function BookingWizard() {
       return;
     }
     const created = emptyWizardRug();
-    setWizardRugs((prev) => [...prev, created]);
-    setActiveRugIndex(wizardRugs.length);
+    // Flush the current rug (incl. photos) before focusing the new empty one.
+    setWizardRugs((prev) => {
+      const next = [...prev];
+      const from = activeRugIndexRef.current;
+      if (next[from]) {
+        next[from] = patchWizardRug(next[from], {
+          rug: formData.rug,
+          addOns: formData.addOns,
+        });
+      }
+      return [...next, created];
+    });
+    const nextIndex = wizardRugs.length;
+    activeRugIndexRef.current = nextIndex;
+    activeRugIdRef.current = created.id;
+    setActiveRugIndex(nextIndex);
     setSizeSkipped(false);
     setShowTypeError(false);
     setStep1Errors({});
@@ -433,6 +503,8 @@ export default function BookingWizard() {
     const removed = wizardRugs[activeRugIndex];
     const next = wizardRugs.filter((_, index) => index !== activeRugIndex);
     const index = Math.min(activeRugIndex, next.length - 1);
+    activeRugIndexRef.current = index;
+    activeRugIdRef.current = next[index].id;
     setWizardRugs(next);
     setActiveRugIndex(index);
     setSkippedSizeIds((prev) => {
@@ -451,6 +523,17 @@ export default function BookingWizard() {
 
   const confirmBooking = async () => {
     if (!termsAccepted || isSubmitting) return;
+
+    if (photoGate.busy || photoGate.failed) {
+      setStep(2);
+      setSubmitError(
+        photoGate.busy
+          ? "Wait for photos to finish uploading."
+          : "Retry or remove photos that failed to upload."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
 
     const contactErrors = validateStep3Contact({
       ...formData,
@@ -680,7 +763,7 @@ export default function BookingWizard() {
           rugName={activeRugName}
           onSelect={showRug}
           onRemove={removeRug}
-          disabled={photoGate.busy}
+          disabled={photoGate.busy || photoGate.failed}
         />
       )}
       {step === 1 && (
@@ -702,7 +785,7 @@ export default function BookingWizard() {
           />
           <RugListActions
             rugCount={wizardRugs.length}
-            disabled={photoGate.busy}
+            disabled={photoGate.busy || photoGate.failed}
             onAdd={addRug}
           />
         </>
@@ -710,6 +793,7 @@ export default function BookingWizard() {
       {step === 2 && (
         <Step2Photos
           key={wizardRugs[activeRugIndex]?.id}
+          rugId={wizardRugs[activeRugIndex]?.id}
           data={formData}
           update={updateFormData}
           onUploadGateChange={onPhotoGate}

@@ -87,6 +87,38 @@ describe("rugSummary", () => {
       `Sea Point · Persian · ${MEASURE_ON_PICKUP}`
     );
   });
+
+  it("lists every rug type and size for multi-rug jobs", () => {
+    const booking = {
+      suburb: "Sea Point",
+      rug: { type: "Persian", widthM: 2, lengthM: 3, areaSqM: 6 },
+      rugs: [
+        {
+          id: "rug-1",
+          type: "Persian",
+          widthM: 2,
+          lengthM: 3,
+          areaSqM: 6,
+          addOns: { odourRemoval: false, stainProtection: false },
+          estimatedPriceMin: 100,
+          estimatedPriceMax: 120,
+        },
+        {
+          id: "rug-2",
+          type: "Kilim",
+          widthM: null,
+          lengthM: null,
+          areaSqM: 0,
+          addOns: { odourRemoval: true, stainProtection: false },
+          estimatedPriceMin: 80,
+          estimatedPriceMax: 96,
+        },
+      ],
+    } as Booking;
+    expect(rugSummary(booking)).toBe(
+      `Sea Point · Persian · 2m × 3m (6 m²), Kilim · ${MEASURE_ON_PICKUP}`
+    );
+  });
 });
 
 describe("techTagLabel", () => {

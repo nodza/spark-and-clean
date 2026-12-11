@@ -1,5 +1,6 @@
 import type { Booking, BookingStatus, PaymentStatus } from "@/types/booking";
 import { hasRugDimensions } from "@/lib/bookingEstimate";
+import { bookingRugs } from "@/lib/bookingRugs";
 import { APP_TIMEZONE, bookingCalendarDate } from "@/lib/localCalendarDate";
 
 /** Same meaning as the booking wizard when the customer skips size. */
@@ -187,9 +188,10 @@ export function paymentBadgeClass(status: PaymentStatus | string): string {
 }
 
 export function rugSummary(booking: Booking): string {
-  const lines = booking.rugs && booking.rugs.length > 1 ? booking.rugs : null;
-  if (!lines) {
-    return `${booking.suburb} · ${booking.rug.type} · ${rugDimensionLabel(booking.rug)}`;
+  const lines = bookingRugs(booking);
+  if (lines.length <= 1) {
+    const rug = lines[0];
+    return `${booking.suburb} · ${rug?.type?.trim() || booking.rug.type || "Rug"} · ${rugDimensionLabel(rug ?? booking.rug)}`;
   }
   const rugs = lines
     .map((line) => `${line.type?.trim() || "Rug"} · ${rugDimensionLabel(line)}`)

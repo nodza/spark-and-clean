@@ -101,4 +101,18 @@ describe("canViewBookingPhotos", () => {
       )
     ).toBe(false);
   });
+
+  it("allows a session with the booking customer email to view photos", () => {
+    expect(
+      canViewBookingPhotos(
+        {
+          id: "guest:abc",
+          email: "owner@example.com",
+          role: "client",
+          guest: true,
+        },
+        booking
+      )
+    ).toBe(true);
+  });
 });

@@ -10,8 +10,6 @@ import {
   Clock,
   Layers,
   MapPin,
-  Ruler,
-  Sparkles,
   Ticket,
   type LucideIcon,
 } from "lucide-react";
@@ -74,14 +72,8 @@ import {
 } from "@/components/admin/bookingBadges";
 import { BookingReceipts } from "@/components/admin/BookingReceipts";
 import { bookingRugs } from "@/lib/bookingRugs";
-import { MeasuredSizeEditor } from "@/components/admin/MeasuredSizeCard";
-import { RugTagIntake } from "@/components/tech/RugTagIntake";
+import { AdminJobRugCard } from "@/components/admin/AdminJobRugCard";
 import { FieldMessagesPanel } from "@/components/booking/FieldMessagesPanel";
-import { 
-  bookingAddOnLabels, 
-  isDisplayablePhotoUrl, 
-  OPS_ADD_ON_COPY, 
-  rugDimensionLabel } from "@/lib/techUi";
 import { RugPhotoGallery } from "@/components/booking/RugPhotoGallery";
 import {
   formatAssignedDriverLine,
@@ -145,10 +137,6 @@ function JobDetailLabel({
   );
 }
 
-function addOnLabels(booking: Booking): string[] {
-  return bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY);
-}
-
 function CollectionFeeNote({ booking }: { booking: Booking }) {
   const fee = booking.collectionFeeRand;
   if (typeof fee !== "number" || fee <= 0) return null;
@@ -165,27 +153,6 @@ function CollectionFeeNote({ booking }: { booking: Booking }) {
     <p className="text-meta mt-[4px]" style={{ color: "#6b7280" }}>
       Includes a R{fee} collection fee{detail}
     </p>
-  );
-}
-
-function RugPhotoCard({
-  title,
-  photos,
-}: {
-  title: string;
-  photos?: string[];
-}) {
-  const visible = (photos ?? []).filter(isDisplayablePhotoUrl);
-  if (visible.length === 0) return null;
-  return (
-    <div className="ds-card">
-      <div className="text-card-title" style={{ color: "#000b49" }}>
-        {title}
-      </div>
-      <div className="mt-[14px]">
-        <RugPhotoGallery title={title} photos={visible} />
-      </div>
-    </div>
   );
 }
 
@@ -624,11 +591,11 @@ export default function AdminBookingDetail() {
     dayVehiclesKey,
   ]);
 
+  const assignedDriverId = booking?.assignedDriverId;
   const assigned = useMemo(
     () =>
-      drivers.find((d) => d.id === booking?.assignedDriverId) ||
-      inactiveAssigned,
-    [drivers, inactiveAssigned, booking?.assignedDriverId]
+      drivers.find((d) => d.id === assignedDriverId) || inactiveAssigned,
+    [drivers, inactiveAssigned, assignedDriverId]
   );
 
   const addNote = async () => {
@@ -891,89 +858,21 @@ export default function AdminBookingDetail() {
               }}
             />
 
-            <div className="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(320px,24rem)]">
+            <div className="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(260px,17rem)]">
               <div className="flex min-w-0 flex-col gap-[18px]">
                 <div className="ds-card">
                   <div className="text-card-title" style={{ color: "#000b49" }}>
                     Job details
                   </div>
                   <div className="mt-[16px] grid grid-cols-1 items-start gap-[14px] sm:grid-cols-2">
-                    {rugLines.length > 1 ? (
-                      <div>
-                        <JobDetailLabel icon={Layers}>Rugs</JobDetailLabel>
-                        <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                          {rugLines.length} rugs
-                        </p>
-                        <p className="text-meta mt-[2px]" style={{ color: "#9aa0a6" }}>
-                          Type, size, colour, and notes for each rug are listed below.
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <JobDetailLabel icon={Layers}>Rug type</JobDetailLabel>
-                          <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                            {booking.rug.type}
-                          </p>
-                        </div>
-                        <div>
-                          <JobDetailLabel icon={Sparkles}>Rug colour</JobDetailLabel>
-                          <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                            {booking.rug.color?.trim() || "Not provided"}
-                          </p>
-                        </div>
-                        <div>
-                          <JobDetailLabel
-                            icon={Ruler}
-                            action={
-                              <MeasuredSizeEditor
-                                booking={booking}
-                                onUpdated={(next) => {
-                                  useBookingStore.setState((state) => ({
-                                    bookings: state.bookings.map((row) =>
-                                      row.id === next.id
-                                        ? {
-                                            ...next,
-                                            dayVehicles:
-                                              row.dayVehicles ?? next.dayVehicles,
-                                            standingVehicle:
-                                              row.standingVehicle ??
-                                              next.standingVehicle,
-                                            technician:
-                                              row.technician ?? next.technician,
-                                            collectionConfirmation:
-                                              next.collectionConfirmation ??
-                                              row.collectionConfirmation,
-                                            deliveryConfirmation:
-                                              next.deliveryConfirmation ??
-                                              row.deliveryConfirmation,
-                                          }
-                                        : row
-                                    ),
-                                  }));
-                                }}
-                              />
-                            }
-                          >
-                            Dimensions
-                          </JobDetailLabel>
-                          <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                            {rugDimensionLabel(booking.rug)}
-                          </p>
-                        </div>
-                        <div className="min-w-0">
-                          <JobDetailLabel icon={Sparkles}>
-                            Client special notes
-                          </JobDetailLabel>
-                          <p
-                            className="text-body mt-[4px] whitespace-pre-wrap break-words"
-                            style={{ color: "#32373c" }}
-                          >
-                            {booking.rug.specialNotes?.trim() || "None"}
-                          </p>
-                        </div>
-                      </>
-                    )}
+                    <div>
+                      <JobDetailLabel icon={Layers}>Rugs</JobDetailLabel>
+                      <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
+                        {rugLines.length === 1
+                          ? rugLines[0]?.type || "1 rug"
+                          : `${rugLines.length} rugs`}
+                      </p>
+                    </div>
                     <div>
                       <JobDetailLabel icon={CalendarDays}>Collection date</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
@@ -990,6 +889,14 @@ export default function AdminBookingDetail() {
                           : booking.collectionSlot || "—"}
                       </p>
                     </div>
+                    {booking.couponCode || booking.promotion?.code ? (
+                      <div>
+                        <JobDetailLabel icon={Ticket}>Coupon</JobDetailLabel>
+                        <p className="text-body mt-[4px] tabular" style={{ color: "#32373c" }}>
+                          {booking.promotion?.code || booking.couponCode}
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
                   {isOfficeDropoff(booking) || isOfficeCollect(booking) ? (
                     <div className="mt-[16px]">
@@ -1022,130 +929,51 @@ export default function AdminBookingDetail() {
                       {formatServiceAreaLabel(booking.city)}
                     </p>
                   </div>
-                  {rugLines.length > 1 ? null : (
-                    <div className="mt-[16px]">
-                      <JobDetailLabel icon={Sparkles}>Add-ons</JobDetailLabel>
-                      <div className="mt-[8px] flex flex-wrap gap-[8px]">
-                        {addOnLabels(booking).length === 0 ? (
-                          <span className="text-meta" style={{ color: "#9aa0a6" }}>
-                            None
-                          </span>
-                        ) : (
-                          addOnLabels(booking).map((label) => (
-                            <Badge key={label} variant="outline">
-                              {label}
-                            </Badge>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {booking.couponCode || booking.promotion?.code ? (
-                    <div className="mt-[16px]">
-                      <JobDetailLabel icon={Ticket}>Coupon</JobDetailLabel>
-                      <p className="text-body mt-[4px] tabular" style={{ color: "#32373c" }}>
-                        {booking.promotion?.code || booking.couponCode}
-                      </p>
-                    </div>
-                  ) : null}
-                  <div className="mt-[16px] flex flex-col gap-3">
-                    {rugLines.map((rug, index, lines) => (
-                      <div
-                        key={rug.id}
-                        className="rounded-[12px] border border-[#e3e7ed] px-3 py-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-meta" style={{ color: "#9aa0a6" }}>
-                              Rug {index + 1} / {lines.length}
-                            </p>
-                            <p className="text-body mt-[2px]" style={{ color: "#32373c" }}>
-                              {rug.type || "Rug"} · {rugDimensionLabel(rug)}
-                            </p>
-                            <p className="text-meta mt-[6px]" style={{ color: "#32373c" }}>
-                              {rug.color?.trim()
-                                ? `Colour ${rug.color.trim()}`
-                                : "Colour not provided"}
-                              {" · "}
-                              {rug.tagCode ? `Tag ${rug.tagCode}` : "No tag yet"}
-                              {bookingAddOnLabels(rug.addOns, OPS_ADD_ON_COPY).length > 0
-                                ? ` · ${bookingAddOnLabels(rug.addOns, OPS_ADD_ON_COPY).join(", ")}`
-                                : ""}
-                            </p>
-                            {rug.specialNotes?.trim() ? (
-                              <p
-                                className="text-meta mt-[4px] whitespace-pre-wrap break-words"
-                                style={{ color: "#6b7280" }}
-                              >
-                                Notes: {rug.specialNotes.trim()}
-                              </p>
-                            ) : null}
-                          </div>
-                          {lines.length > 1 ? (
-                          <MeasuredSizeEditor
-                            booking={booking}
-                            line={rug}
-                            label={`Rug ${index + 1} of ${lines.length}`}
-                            onUpdated={(next) => {
-                              useBookingStore.setState((state) => ({
-                                bookings: state.bookings.map((row) =>
-                                  row.id === next.id
-                                    ? {
-                                        ...next,
-                                        dayVehicles: row.dayVehicles ?? next.dayVehicles,
-                                        standingVehicle:
-                                          row.standingVehicle ?? next.standingVehicle,
-                                        technician: row.technician ?? next.technician,
-                                        collectionConfirmation:
-                                          next.collectionConfirmation ??
-                                          row.collectionConfirmation,
-                                        deliveryConfirmation:
-                                          next.deliveryConfirmation ??
-                                          row.deliveryConfirmation,
-                                      }
-                                    : row
-                                ),
-                              }));
-                            }}
-                          />
-                          ) : null}
-                        </div>
-                        {lines.length > 1 ? (
-                          <div className="mt-3 flex flex-col gap-3">
-                            <RugPhotoCard title="Condition photos" photos={rug.photos} />
-                            <RugPhotoCard title="Label photos" photos={rug.labelPhotos} />
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
                 </div>
 
-                <RugTagIntake
-                  booking={booking}
-                  onTagged={(next) => {
-                    useBookingStore.setState((state) => ({
-                      bookings: state.bookings.map((row) =>
-                        row.id === next.id
-                          ? {
-                              ...next,
-                              dayVehicles: row.dayVehicles ?? next.dayVehicles,
-                              standingVehicle:
-                                row.standingVehicle ?? next.standingVehicle,
-                              technician: row.technician ?? next.technician,
-                            }
-                          : row
-                      ),
-                    }));
-                  }}
-                />
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-end justify-between gap-3 px-0.5">
+                    <div>
+                      <p className="text-[11px] font-extrabold tracking-[0.08em] text-[#9aa0a6]">
+                        RUGS ON THIS JOB
+                      </p>
+                      <p className="mt-0.5 text-[13px] text-[#6b7280]">
+                        Photos, measurements, tags, and client notes for each rug.
+                      </p>
+                    </div>
+                  </div>
+                  {rugLines.map((rug, index) => (
+                    <AdminJobRugCard
+                      key={rug.id}
+                      booking={booking}
+                      rug={rug}
+                      index={index}
+                      total={rugLines.length}
+                      onUpdated={(next) => {
+                        useBookingStore.setState((state) => ({
+                          bookings: state.bookings.map((row) =>
+                            row.id === next.id
+                              ? {
+                                  ...next,
+                                  dayVehicles: row.dayVehicles ?? next.dayVehicles,
+                                  standingVehicle:
+                                    row.standingVehicle ?? next.standingVehicle,
+                                  technician: row.technician ?? next.technician,
+                                  collectionConfirmation:
+                                    next.collectionConfirmation ??
+                                    row.collectionConfirmation,
+                                  deliveryConfirmation:
+                                    next.deliveryConfirmation ??
+                                    row.deliveryConfirmation,
+                                }
+                              : row
+                          ),
+                        }));
+                      }}
+                    />
+                  ))}
+                </div>
 
-                {rugLines.length > 1 ? null : (
-                  <>
-                    <RugPhotoCard title="Condition photos" photos={booking.rug.photos} />
-                    <RugPhotoCard title="Label photos" photos={booking.rug.labelPhotos} />
-                  </>
-                )}
                 <SignatureEvidenceCard
                   title="Collection confirmation"
                   signatureUrl={booking.collectionConfirmation?.signatureUrl}

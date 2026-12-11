@@ -10,6 +10,8 @@ import { Image as ImageIcon, Upload, X } from "lucide-react";
 interface StepProps {
   data: Partial<Booking>;
   update: (data: Partial<Booking>) => void;
+  /** Active wizard rug id — keeps photo sync scoped when switching rugs. */
+  rugId?: string;
   onUploadGateChange?: (gate: { busy: boolean; failed: boolean }) => void;
 }
 
@@ -152,6 +154,13 @@ export function Step2Photos({ data, update, onUploadGateChange }: StepProps) {
   );
   const [labelError, setLabelError] = useState<string | null>(null);
   const [conditionError, setConditionError] = useState<string | null>(null);
+  const updateRef = useRef(update);
+  const rugDetailsRef = useRef(data.rug);
+
+  useEffect(() => {
+    updateRef.current = update;
+    rugDetailsRef.current = data.rug;
+  }, [update, data.rug]);
 
   const pushFiles = useCallback(
     (
@@ -232,16 +241,16 @@ export function Step2Photos({ data, update, onUploadGateChange }: StepProps) {
   };
 
   useEffect(() => {
-    update({
+    // Parent form owns the other rug fields. This step owns the photo keys for
+    // the mounted rug only (keyed by rugId in the parent).
+    updateRef.current({
       rug: {
         ...emptyRug(),
-        ...data.rug,
+        ...rugDetailsRef.current,
         photos: readyKeys(conditionFiles),
         labelPhotos: readyKeys(labelFiles),
       },
     });
-    // Parent form owns the other rug fields. This step owns the photo keys.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conditionFiles, labelFiles]);
 
   useEffect(() => {
@@ -250,6 +259,10 @@ export function Step2Photos({ data, update, onUploadGateChange }: StepProps) {
       busy: items.some((item) => item.status === "uploading"),
       failed: items.some((item) => item.status === "error"),
     });
+    return () => {
+      // Clear busy/failed when leaving this rug/step so navigation is not stuck.
+      onUploadGateChange?.({ busy: false, failed: false });
+    };
   }, [conditionFiles, labelFiles, onUploadGateChange]);
 
   return (

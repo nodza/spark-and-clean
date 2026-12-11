@@ -64,7 +64,7 @@ type PhotoBooking = {
   customer: { email: string };
 };
 
-/** Full admin, the assigned technician, or the client who owns the booking. */
+/** Full admin, the assigned technician, the owning client, or matching booking email. */
 export function canViewBookingPhotos(
   session: SessionUser | null,
   booking: PhotoBooking
@@ -78,5 +78,9 @@ export function canViewBookingPhotos(
   ) {
     return true;
   }
-  return clientOwnsBooking(session, booking);
+  if (clientOwnsBooking(session, booking)) return true;
+  // Same customer email (e.g. guest JWT or claimed later) may still open the booking page.
+  const email = session.email?.trim().toLowerCase() ?? "";
+  const bookingEmail = booking.customer.email.trim().toLowerCase();
+  return email.length > 0 && email === bookingEmail;
 }
