@@ -152,9 +152,10 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-    void loadMetrics();
-    void loadAlerts();
-    void fetch("/api/drivers", { credentials: "include" })
+    const timer = window.setTimeout(() => {
+      void loadMetrics();
+      void loadAlerts();
+      void fetch("/api/drivers", { credentials: "include" })
       .then(async (r) => {
         if (r.status === 401 || r.status === 403) {
           setDrivers([]);
@@ -179,6 +180,8 @@ export default function AdminDashboard() {
         setDrivers([]);
         setDriversStatus("unavailable");
       });
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadAlerts, loadMetrics]);
 
   useEffect(() => {

@@ -437,7 +437,11 @@ export default function AdminBookingDetail() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoadState(booking ? "ready" : "loading");
+    const timer = window.setTimeout(() => {
+      setLoadState(booking ? "ready" : "loading");
+      void loadNotes();
+      void loadWorkshopActivity();
+    }, 0);
 
     void fetch("/api/drivers", { credentials: "include" })
       .then((r) => r.json())
@@ -464,11 +468,9 @@ export default function AdminBookingDetail() {
         if (!cancelled) setLoadState("missing");
       });
 
-    void loadNotes();
-    void loadWorkshopActivity();
-
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
     // Show cached row immediately; refresh this id from S1 without refetching the full list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -477,8 +479,8 @@ export default function AdminBookingDetail() {
   useEffect(() => {
     const assignedId = booking?.assignedDriverId;
     if (!assignedId || drivers.some((driver) => driver.id === assignedId)) {
-      setInactiveAssigned(null);
-      return;
+      const timer = window.setTimeout(() => setInactiveAssigned(null), 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;
@@ -528,23 +530,26 @@ export default function AdminBookingDetail() {
 
   useEffect(() => {
     if (!hasBooking) return;
-    const schedule = {
-      deliveryDate: deliveryDateValue,
-      deliverySlot: deliverySlotValue,
-      deliveryDriverId: deliveryDriverIdValue,
-      assignedDriverId: assignedDriverIdValue,
-    };
-    if (hasDeliverySchedule(schedule)) {
-      setDeliveryDate(bookingCalendarDate(deliveryDateValue!) ?? "");
-      setDeliverySlot(
-        deliverySlotValue === "AFTERNOON" ? "AFTERNOON" : "MORNING"
-      );
-      setDeliveryDriverId(effectiveDeliveryDriverId(schedule) || "unassigned");
-      return;
-    }
-    setDeliveryDate(localCalendarDate());
-    setDeliverySlot("MORNING");
-    setDeliveryDriverId(assignedDriverIdValue || "unassigned");
+    const timer = window.setTimeout(() => {
+      const schedule = {
+        deliveryDate: deliveryDateValue,
+        deliverySlot: deliverySlotValue,
+        deliveryDriverId: deliveryDriverIdValue,
+        assignedDriverId: assignedDriverIdValue,
+      };
+      if (hasDeliverySchedule(schedule)) {
+        setDeliveryDate(bookingCalendarDate(deliveryDateValue!) ?? "");
+        setDeliverySlot(
+          deliverySlotValue === "AFTERNOON" ? "AFTERNOON" : "MORNING"
+        );
+        setDeliveryDriverId(effectiveDeliveryDriverId(schedule) || "unassigned");
+        return;
+      }
+      setDeliveryDate(localCalendarDate());
+      setDeliverySlot("MORNING");
+      setDeliveryDriverId(assignedDriverIdValue || "unassigned");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [
     hasBooking,
     bookingId,
@@ -556,56 +561,57 @@ export default function AdminBookingDetail() {
   ]);
 
   useEffect(() => {
-    if (!booking) {
-      setDayVehicles([]);
-      return;
-    }
-    const deliveryLeg =
-      booking.status === "READY" && hasDeliverySchedule(booking);
-    const driverId = deliveryLeg
-      ? effectiveDeliveryDriverId(booking)
-      : booking.assignedDriverId?.trim();
-    const dayRaw = deliveryLeg
-      ? booking.deliveryDate
-      : booking.collectionDate;
-    const day = dayRaw ? bookingCalendarDate(dayRaw) : null;
-    if (!driverId || !day) {
-      setDayVehicles([]);
-      return;
-    }
-
-    // Detail GET/PATCH already resolved the day log (including none).
-    if (dayVehiclesFromPayload) {
-      setDayVehicles(booking?.dayVehicles ?? []);
-      return;
-    }
-
-    // List-cache row has no dayVehicles — load Day sheet for this date.
-    setDayVehicles([]);
     let cancelled = false;
-    void fetch(
-      `/api/admin/vehicle-days?date=${encodeURIComponent(day)}`,
-      { credentials: "include" }
-    )
-      .then(async (res) => {
-        const data = (await res.json().catch(() => ({}))) as {
-          entries?: ClientVehicleDayUse[];
-        };
-        if (!res.ok || cancelled) return;
-        const rows = Array.isArray(data.entries) ? data.entries : [];
-        setDayVehicles(
-          rows
-            .filter((row) => row.driverId === driverId)
-            .map((row) => ({ label: row.label, plate: row.plate }))
-            .filter((row) => row.label.trim() || row.plate.trim())
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setDayVehicles([]);
-      });
+    const timer = window.setTimeout(() => {
+      if (!booking) {
+        setDayVehicles([]);
+        return;
+      }
+      const deliveryLeg =
+        booking.status === "READY" && hasDeliverySchedule(booking);
+      const driverId = deliveryLeg
+        ? effectiveDeliveryDriverId(booking)
+        : booking.assignedDriverId?.trim();
+      const dayRaw = deliveryLeg
+        ? booking.deliveryDate
+        : booking.collectionDate;
+      const day = dayRaw ? bookingCalendarDate(dayRaw) : null;
+      if (!driverId || !day) {
+        setDayVehicles([]);
+        return;
+      }
+
+      if (dayVehiclesFromPayload) {
+        setDayVehicles(booking?.dayVehicles ?? []);
+        return;
+      }
+
+      setDayVehicles([]);
+      void fetch(
+        `/api/admin/vehicle-days?date=${encodeURIComponent(day)}`,
+        { credentials: "include" }
+      )
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            entries?: ClientVehicleDayUse[];
+          };
+          if (!res.ok || cancelled) return;
+          const rows = Array.isArray(data.entries) ? data.entries : [];
+          setDayVehicles(
+            rows
+              .filter((row) => row.driverId === driverId)
+              .map((row) => ({ label: row.label, plate: row.plate }))
+              .filter((row) => row.label.trim() || row.plate.trim())
+          );
+        })
+        .catch(() => {
+          if (!cancelled) setDayVehicles([]);
+        });
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [
     booking,
