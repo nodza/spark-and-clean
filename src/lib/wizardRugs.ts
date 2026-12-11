@@ -41,13 +41,13 @@ export function emptyWizardRug(): WizardRug {
 export function wizardRugDetails(rug: WizardRug): RugDetails {
   return {
     type: rug.type,
-    color: rug.color,
-    specialNotes: rug.specialNotes,
     widthM: rug.widthM,
     lengthM: rug.lengthM,
     areaSqM: rug.areaSqM,
     photos: rug.photos,
     labelPhotos: rug.labelPhotos,
+    ...(rug.color.trim() ? { color: rug.color.trim() } : {}),
+    ...(rug.specialNotes.trim() ? { specialNotes: rug.specialNotes.trim() } : {}),
   };
 }
 

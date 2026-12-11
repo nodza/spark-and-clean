@@ -544,6 +544,13 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
         $set: expect.objectContaining({
           "rug.color": "Blue and cream",
           "rug.specialNotes": "Loose fringe",
+          rugs: [
+            expect.objectContaining({
+              id: "rug-1",
+              color: "Blue and cream",
+              specialNotes: "Loose fringe",
+            }),
+          ],
         }),
       },
       { new: true, runValidators: true }
@@ -570,6 +577,13 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
         $set: expect.objectContaining({
           "rug.color": "Blue",
           "rug.specialNotes": "Loose fringe",
+          rugs: [
+            expect.objectContaining({
+              id: "rug-1",
+              color: "Blue",
+              specialNotes: "Loose fringe",
+            }),
+          ],
         }),
       },
       { new: true, runValidators: true }

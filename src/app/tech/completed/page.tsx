@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { TechAppShell } from "@/components/layout/TechAppShell";
 import { useRequireAuth } from "@/hooks/useRequireClientAuth";
+import { rugNamesLabel } from "@/lib/bookingRugs";
 import { useBookingsLiveList } from "@/hooks/useBookingsLiveList";
 import { useMemo } from "react";
 
@@ -67,8 +68,11 @@ export default function TechCompletedPage() {
                 <div className="truncate text-sm font-bold text-navy">
                   {job.customer.name}
                 </div>
-                <div className="mt-1 truncate text-xs text-[#9aa0a6]">
-                  {job.id} · {job.suburb} · {job.rug.type}
+                <div
+                  className="mt-1 truncate text-xs text-[#9aa0a6]"
+                  title={`${job.id} · ${job.suburb} · ${rugNamesLabel(job)}`}
+                >
+                  {job.id} · {job.suburb} · {rugNamesLabel(job)}
                 </div>
               </div>
             </li>

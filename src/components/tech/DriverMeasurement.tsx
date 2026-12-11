@@ -31,6 +31,7 @@ export function DriverMeasurement({
   rug,
   disabled,
   onSave,
+  className,
 }: {
   booking: Booking;
   rug?: BookingRug;
@@ -40,6 +41,7 @@ export function DriverMeasurement({
     lengthM: number,
     rugId?: string
   ) => Promise<string | null>;
+  className?: string;
 }) {
   const formId = useId();
   const widthId = `${formId}-width`;
@@ -95,7 +97,7 @@ export function DriverMeasurement({
   }
 
   return (
-    <div className="mt-2.5">
+    <div className={cn(className ?? "mt-2.5")}>
       <div className="flex min-w-0 items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#9aa0a6]">
         <Ruler className="size-3.5 shrink-0" aria-hidden />
         <span>Dimensions</span>

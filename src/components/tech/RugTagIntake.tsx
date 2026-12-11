@@ -120,7 +120,7 @@ export function RugTagCard({
       aria-labelledby={`rug-tag-sticker-heading-${rug.id}`}
       className={
         compact
-          ? "mt-3 rounded-lg border border-[#d7e9e4] bg-[#f5fbf8] px-3 py-3"
+          ? "rounded-lg border border-[#d7e9e4] bg-[#f5fbf8] px-3 py-3"
           : "mt-3 rounded-xl border border-[#d7e9e4] bg-[#f5fbf8] px-[15px] py-3.5"
       }
     >

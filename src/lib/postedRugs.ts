@@ -1,8 +1,8 @@
-import { MAX_RUGS_PER_BOOKING, newBookingRugId } from "@/lib/bookingRugs";
 import {
   MAX_RUG_COLOR_LEN,
   MAX_RUG_SPECIAL_NOTES_LEN,
 } from "@/lib/bookingFieldLimits";
+import { MAX_RUGS_PER_BOOKING, newBookingRugId } from "@/lib/bookingRugs";
 import { parseRugPhotoKeys } from "@/lib/rugPhotos";
 import type { RugAddOns } from "@/types/booking";
 

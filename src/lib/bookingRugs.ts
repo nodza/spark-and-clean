@@ -195,10 +195,38 @@ export function bookingRugs(source: RugListSource): BookingRug[] {
     return [fromRug];
   }
 
+  if (stored.length > 1 && source.rug) {
+    const first = stored[0];
+    const color = first.color ?? readTrimmed(source.rug.color);
+    const specialNotes = first.specialNotes ?? readTrimmed(source.rug.specialNotes);
+    const photos =
+      first.photos && first.photos.length > 0
+        ? first.photos
+        : readPhotos(source.rug.photos);
+    const labelPhotos =
+      first.labelPhotos && first.labelPhotos.length > 0
+        ? first.labelPhotos
+        : readPhotos(source.rug.labelPhotos);
+    stored[0] = {
+      ...first,
+      ...(color ? { color } : {}),
+      ...(specialNotes ? { specialNotes } : {}),
+      ...(photos && photos.length > 0 ? { photos } : {}),
+      ...(labelPhotos && labelPhotos.length > 0 ? { labelPhotos } : {}),
+    };
+  }
+
   return stored;
 }
 
-/** Persist the singular confirm payload as a one-item rug list. */
+/** Short label for lists: "1 rug · Persian" or "3 rugs · Persian, Kilim, Wool". */
+export function rugNamesLabel(source: RugListSource): string {
+  const lines = bookingRugs(source);
+  const names = lines.map((line) => line.type?.trim() || "Rug");
+  if (names.length <= 1) return `1 rug · ${names[0] || "Rug"}`;
+  return `${names.length} rugs · ${names.join(", ")}`;
+}
+
 export function singularBookingRug(input: {
   id?: string;
   rug: Partial<RugDetails> | null | undefined;
