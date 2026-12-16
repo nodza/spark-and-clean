@@ -19,6 +19,11 @@ export type PickupDetailsUpdate = {
   rugId?: string;
 };
 
+export type CollectionPhotosUpdate = {
+  collectionPhotos: string[];
+  rugId?: string;
+};
+
 interface BookingState {
   bookings: Booking[];
   isLoading: boolean;
@@ -51,6 +56,10 @@ interface BookingState {
   savePickupDetails: (
     id: string,
     details: PickupDetailsUpdate
+  ) => Promise<string | null>;
+  saveCollectionPhotos: (
+    id: string,
+    details: CollectionPhotosUpdate
   ) => Promise<string | null>;
   updatePaymentStatus: (
     id: string,
@@ -314,6 +323,36 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not save the measured size.";
+      set({ error: message, bookings: prev });
+      return message;
+    }
+  },
+
+  saveCollectionPhotos: async (id, details) => {
+    const prev = get().bookings;
+    try {
+      const updated = await bookingService.saveCollectionPhotos(id, details);
+      set((state) => ({
+        error: null,
+        bookings: state.bookings.map((booking) =>
+          booking.id === id
+            ? {
+                ...booking,
+                ...updated,
+                technician: updated.technician ?? booking.technician,
+                dayVehicles: updated.dayVehicles ?? booking.dayVehicles,
+                standingVehicle:
+                  updated.standingVehicle !== undefined
+                    ? updated.standingVehicle
+                    : booking.standingVehicle,
+              }
+            : booking
+        ),
+      }));
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not save collection photos.";
       set({ error: message, bookings: prev });
       return message;
     }
