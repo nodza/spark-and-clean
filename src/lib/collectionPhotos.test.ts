@@ -9,8 +9,10 @@ const KEY_A = "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg";
 const KEY_B = "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg";
 
 describe("collection photo helpers", () => {
-  it("tells the technician that photos are optional", () => {
-    expect(collectionPhotoHint()).toMatch(/optional/i);
+  it("asks for extra top and bottom shots if the rug is damaged", () => {
+    expect(collectionPhotoHint()).toBe(
+      "If you see damage, add extra shots of the top and the bottom."
+    );
   });
 
   it("reads a stored key from a signed URL", () => {
