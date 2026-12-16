@@ -438,7 +438,12 @@ export function ClientBookingDetail({
             {rugLines.map((rug, index) => {
               const conditionPhotos = displayablePhotos(rug.photos);
               const labelPhotos = displayablePhotos(rug.labelPhotos);
-              const allPhotos = [...conditionPhotos, ...labelPhotos];
+              const collectionPhotos = displayablePhotos(rug.collectionPhotos);
+              const allPhotos = [
+                ...conditionPhotos,
+                ...labelPhotos,
+                ...collectionPhotos,
+              ];
               const coverPhoto = allPhotos[0];
               const lineDims = formatDimensions(rug.widthM, rug.lengthM);
               const overlayName = multiRug
@@ -622,7 +627,7 @@ export function ClientBookingDetail({
                     </div>
                   </div>
 
-                  {/* Condition / label galleries under the cover + details row */}
+                  {/* Condition / label / collection galleries under the cover + details row */}
                   {hasPhotos ? (
                     <div className="space-y-3 border-t border-[#f0f2f6] px-4 py-4 sm:px-5">
                       {conditionPhotos.length > 0 ? (
@@ -638,6 +643,14 @@ export function ClientBookingDetail({
                           title={`${galleryTitle} label`}
                           label="Label photos"
                           photos={labelPhotos}
+                          compact
+                        />
+                      ) : null}
+                      {collectionPhotos.length > 0 ? (
+                        <RugPhotoGallery
+                          title={`${galleryTitle} collection`}
+                          label="Collection photos"
+                          photos={collectionPhotos}
                           compact
                         />
                       ) : null}

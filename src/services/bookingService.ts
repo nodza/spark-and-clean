@@ -146,6 +146,28 @@ class BookingService {
     return res.json();
   }
 
+  async saveCollectionPhotos(
+    id: string,
+    details: {
+      collectionPhotos: string[];
+      rugId?: string;
+    }
+  ): Promise<Booking> {
+    const res = await fetch(`/api/bookings/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(details),
+    });
+    if (!res.ok) {
+      throw httpError(
+        await readError(res, "Could not save collection photos."),
+        res.status
+      );
+    }
+    return res.json();
+  }
+
   async savePickupDetails(
     id: string,
     details: { rugColor: string; specialNotes: string; rugId?: string }

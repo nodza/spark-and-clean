@@ -30,6 +30,8 @@ export type RugListSource = {
     areaSqM?: unknown;
     photos?: unknown;
     labelPhotos?: unknown;
+    collectionPhotos?: unknown;
+    collectionDamaged?: unknown;
     tagCode?: unknown;
     assetId?: unknown;
   } | null;
@@ -119,6 +121,7 @@ function lineFromSingular(
   const measuredQuote = readMeasuredQuote(source.measuredQuote);
   const photos = readPhotos(rug.photos);
   const labelPhotos = readPhotos(rug.labelPhotos);
+  const collectionPhotos = readPhotos(rug.collectionPhotos);
   const color = readTrimmed(rug.color);
   const specialNotes = readTrimmed(rug.specialNotes);
   return {
@@ -131,6 +134,8 @@ function lineFromSingular(
     areaSqM: readArea(rug.areaSqM),
     ...(photos ? { photos } : {}),
     ...(labelPhotos ? { labelPhotos } : {}),
+    ...(collectionPhotos ? { collectionPhotos } : {}),
+    ...(rug.collectionDamaged === true ? { collectionDamaged: true } : {}),
     addOns: rugAddOns(asAddOnSource(source.addOns)),
     estimatedPriceMin: readMoney(source.estimatedPriceMin),
     estimatedPriceMax: readMoney(source.estimatedPriceMax),
@@ -152,6 +157,7 @@ function lineFromStored(value: unknown, index: number): BookingRug | null {
   const measuredQuote = readMeasuredQuote(raw.measuredQuote);
   const photos = readPhotos(raw.photos);
   const labelPhotos = readPhotos(raw.labelPhotos);
+  const collectionPhotos = readPhotos(raw.collectionPhotos);
   const color = readTrimmed(raw.color);
   const specialNotes = readTrimmed(raw.specialNotes);
   return {
@@ -164,6 +170,8 @@ function lineFromStored(value: unknown, index: number): BookingRug | null {
     areaSqM: readArea(raw.areaSqM),
     ...(photos ? { photos } : {}),
     ...(labelPhotos ? { labelPhotos } : {}),
+    ...(collectionPhotos ? { collectionPhotos } : {}),
+    ...(raw.collectionDamaged === true ? { collectionDamaged: true } : {}),
     addOns: rugAddOns(addOns),
     estimatedPriceMin: readMoney(raw.estimatedPriceMin),
     estimatedPriceMax: readMoney(raw.estimatedPriceMax),
@@ -207,12 +215,22 @@ export function bookingRugs(source: RugListSource): BookingRug[] {
       first.labelPhotos && first.labelPhotos.length > 0
         ? first.labelPhotos
         : readPhotos(source.rug.labelPhotos);
+    const collectionPhotos =
+      first.collectionPhotos && first.collectionPhotos.length > 0
+        ? first.collectionPhotos
+        : readPhotos(source.rug.collectionPhotos);
+    const collectionDamaged =
+      first.collectionDamaged === true || source.rug.collectionDamaged === true;
     stored[0] = {
       ...first,
       ...(color ? { color } : {}),
       ...(specialNotes ? { specialNotes } : {}),
       ...(photos && photos.length > 0 ? { photos } : {}),
       ...(labelPhotos && labelPhotos.length > 0 ? { labelPhotos } : {}),
+      ...(collectionPhotos && collectionPhotos.length > 0
+        ? { collectionPhotos }
+        : {}),
+      ...(collectionDamaged ? { collectionDamaged: true } : {}),
     };
   }
 

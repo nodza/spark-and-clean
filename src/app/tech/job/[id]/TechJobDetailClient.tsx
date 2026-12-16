@@ -103,6 +103,7 @@ export function TechJobDetailClient() {
     completeStop,
     saveMeasuredSize,
     savePickupDetails,
+    saveCollectionPhotos,
   } =
     useBookingStore();
   const storeBooking = useBookingStore((s) =>
@@ -342,6 +343,47 @@ export function TechJobDetailClient() {
     return null;
   };
 
+  const handleSaveCollectionPhotos = async (
+    collectionPhotos: string[],
+    rugId?: string
+  ) => {
+    if (loadState.kind !== "ready" || fieldUpdateLock.current) {
+      return "Could not save collection photos. Try again.";
+    }
+    const bookingId = loadState.booking.id;
+    const previous = loadState.booking;
+
+    fieldUpdateLock.current = true;
+    const error = await saveCollectionPhotos(bookingId, {
+      collectionPhotos,
+      rugId,
+    });
+    let saved = useBookingStore
+      .getState()
+      .bookings.find((candidate) => candidate.id === bookingId);
+
+    if (!error) {
+      try {
+        saved = (await fetchBookingById(bookingId)) ?? saved;
+      } catch {
+        saved =
+          useBookingStore
+            .getState()
+            .bookings.find((candidate) => candidate.id === bookingId) ?? saved;
+      }
+    }
+
+    if (error || !saved) {
+      fieldUpdateLock.current = false;
+      setLoadState({ kind: "ready", booking: previous });
+      return error ?? "Could not save collection photos. Try again.";
+    }
+
+    setLoadState({ kind: "ready", booking: saved });
+    fieldUpdateLock.current = false;
+    return null;
+  };
+
   const handleSavePickupDetails = async (
     rugColor: string,
     specialNotes: string,
@@ -386,6 +428,7 @@ export function TechJobDetailClient() {
         onStatusUpdate={handleStatusUpdate}
         onSaveMeasurement={handleSaveMeasurement}
         onSavePickupDetails={handleSavePickupDetails}
+        onSaveCollectionPhotos={handleSaveCollectionPhotos}
         onTagged={(booking) => setLoadState({ kind: "ready", booking })}
         onBack={() => router.push("/tech/dashboard")}
       />
@@ -493,6 +536,7 @@ function JobContent({
   onStatusUpdate,
   onSaveMeasurement,
   onSavePickupDetails,
+  onSaveCollectionPhotos,
   onTagged,
   onBack,
 }: {
@@ -515,9 +559,14 @@ function JobContent({
     specialNotes: string,
     rugId?: string
   ) => Promise<string | null>;
+  onSaveCollectionPhotos: (
+    collectionPhotos: string[],
+    rugId?: string
+  ) => Promise<string | null>;
   onBack: () => void;
 }) {
   const [savingPickupDetails, setSavingPickupDetails] = useState(false);
+  const [savingCollectionPhotos, setSavingCollectionPhotos] = useState(false);
   const [collectNoticeOpen, setCollectNoticeOpen] = useState(false);
   const [confirmationStatus, setConfirmationStatus] = useState<
     "COLLECTED" | "DELIVERED" | null
@@ -532,7 +581,8 @@ function JobContent({
 
   const phone = booking.customer.phone?.trim() ?? "";
   const phoneHref = phone ? telHref(phone) : null;
-  const busy = pendingStatus !== null || savingPickupDetails;
+  const busy =
+    pendingStatus !== null || savingPickupDetails || savingCollectionPhotos;
   const kind = techStopKind(booking.status);
   const vehicleLine = formatAssignedDriverLine(
     driverName,
@@ -546,6 +596,18 @@ function JobContent({
   const hasTagCode = everyRugTagged(rugLines);
   const canEditPickupDetails =
     isVanCollectStatus(booking.status) && pendingStatus !== "COLLECTED";
+
+  async function submitCollectionPhotos(rug: BookingRug, photos: string[]) {
+    if (busy) return "Wait for the current save to finish.";
+    setSavingCollectionPhotos(true);
+    const error = await onSaveCollectionPhotos(photos, rug.id);
+    setSavingCollectionPhotos(false);
+    if (error) {
+      toast.error(error);
+      return error;
+    }
+    return null;
+  }
 
   async function submitPickupDetails(
     rug: BookingRug,
@@ -841,7 +903,7 @@ function JobContent({
           </p>
           <p className="mt-1 text-[13px] leading-snug text-[#6b7280]">
             {rugLines.length === 1
-              ? "Measure, check notes, then tag before you leave."
+              ? "Measure and tag before you leave. Collection photos are optional."
               : `${rugLines.length} rugs.`}
           </p>
         </div>
@@ -866,6 +928,9 @@ function JobContent({
             onSaveMeasurement={onSaveMeasurement}
             onSavePickupDetails={(color, notes) =>
               submitPickupDetails(rug, color, notes)
+            }
+            onSaveCollectionPhotos={(photos) =>
+              submitCollectionPhotos(rug, photos)
             }
             onTagged={onTagged}
           />

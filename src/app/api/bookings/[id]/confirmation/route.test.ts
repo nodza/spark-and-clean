@@ -47,13 +47,23 @@ const signaturePng = Buffer.alloc(512, 1);
 Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(signaturePng);
 const signature = `data:image/png;base64,${signaturePng.toString("base64")}`;
 
+const COLLECTION_PHOTOS = [
+  "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+  "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+];
+
 function booking(overrides: Record<string, unknown> = {}) {
   return {
     id: "SC-1001",
     status: "SCHEDULED",
     assignedDriverId: "driver-mark",
     customer: { name: "Sarah", email: "sarah@example.com" },
-    rug: { type: "Persian", areaSqM: 4, tagCode: "SC-RUG-1" },
+    rug: {
+      type: "Persian",
+      areaSqM: 4,
+      tagCode: "SC-RUG-1",
+      collectionPhotos: COLLECTION_PHOTOS,
+    },
     ...overrides,
   };
 }
@@ -139,6 +149,22 @@ describe("POST /api/bookings/[id]/confirmation", () => {
     expect(mocks.bookingFindOneAndUpdate.mock.calls[0][0]).toMatchObject({
       assignedDriverId: "driver-mark",
     });
+  });
+
+  it("lets the driver complete collection without photos", async () => {
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        booking({
+          rug: { type: "Persian", areaSqM: 4, tagCode: "SC-RUG-1", collectionPhotos: [] },
+        })
+      )
+    );
+
+    const response = await request({ status: "COLLECTED", signature });
+
+    expect(response.status).toBe(200);
+    expect(mocks.saveBookingSignature).toHaveBeenCalled();
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalled();
   });
 
   it("requires the client to be present and sign before collection can complete", async () => {

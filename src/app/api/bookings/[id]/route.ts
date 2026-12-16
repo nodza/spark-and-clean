@@ -30,6 +30,8 @@ import {
   MAX_RUG_COLOR_LEN,
   MAX_RUG_SPECIAL_NOTES_LEN,
 } from "@/lib/bookingFieldLimits";
+import { COLLECTION_PHOTO_MAX } from "@/lib/collectionPhotos";
+import { parseRugPhotoKeys } from "@/lib/rugPhotos";
 import { commitMeasuredSize } from "@/lib/measuredPrice";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
 import { healInvoiceSettlement } from "@/lib/payments/ledger";
@@ -241,7 +243,8 @@ export async function PATCH(request: Request, { params }: Params) {
       Object.prototype.hasOwnProperty.call(body, "deliveryDriverId");
     const wantsPickupDetails =
       Object.prototype.hasOwnProperty.call(body, "rugColor") ||
-      Object.prototype.hasOwnProperty.call(body, "specialNotes");
+      Object.prototype.hasOwnProperty.call(body, "specialNotes") ||
+      Object.prototype.hasOwnProperty.call(body, "collectionPhotos");
 
     if (
       !wantsStatus &&
@@ -406,7 +409,6 @@ export async function PATCH(request: Request, { params }: Params) {
         { status: 409 }
       );
     }
-
     const $set: Record<string, unknown> = {};
     const $unset: Record<string, ""> = {};
 
@@ -435,6 +437,7 @@ export async function PATCH(request: Request, { params }: Params) {
 
       let nextColor: string | undefined;
       let nextNotes: string | undefined;
+      let nextCollectionPhotos: string[] | undefined;
       if (Object.prototype.hasOwnProperty.call(body, "rugColor")) {
         if (
           typeof body.rugColor !== "string" ||
@@ -456,11 +459,30 @@ export async function PATCH(request: Request, { params }: Params) {
         }
         nextNotes = body.specialNotes.trim();
       }
+      if (Object.prototype.hasOwnProperty.call(body, "collectionPhotos")) {
+        const parsed = parseRugPhotoKeys(body.collectionPhotos);
+        if (parsed == null) {
+          return NextResponse.json(
+            { error: "Collection photos must be images uploaded for this booking." },
+            { status: 400 }
+          );
+        }
+        if (parsed.length > COLLECTION_PHOTO_MAX) {
+          return NextResponse.json(
+            { error: `Keep collection photos to ${COLLECTION_PHOTO_MAX} per rug.` },
+            { status: 400 }
+          );
+        }
+        nextCollectionPhotos = [...new Set(parsed)];
+      }
 
       if (storedList) {
         if (nextColor !== undefined) $set["rugs.$[rugLine].color"] = nextColor;
         if (nextNotes !== undefined) {
           $set["rugs.$[rugLine].specialNotes"] = nextNotes;
+        }
+        if (nextCollectionPhotos !== undefined) {
+          $set["rugs.$[rugLine].collectionPhotos"] = nextCollectionPhotos;
         }
         pickupArrayFilters = [{ "rugLine.id": pickupRugId }];
       } else {
@@ -470,12 +492,18 @@ export async function PATCH(request: Request, { params }: Params) {
             ...line,
             ...(nextColor !== undefined ? { color: nextColor } : {}),
             ...(nextNotes !== undefined ? { specialNotes: nextNotes } : {}),
+            ...(nextCollectionPhotos !== undefined
+              ? { collectionPhotos: nextCollectionPhotos }
+              : {}),
           };
         });
       }
       if (pickupIndex === 0) {
         if (nextColor !== undefined) $set["rug.color"] = nextColor;
         if (nextNotes !== undefined) $set["rug.specialNotes"] = nextNotes;
+        if (nextCollectionPhotos !== undefined) {
+          $set["rug.collectionPhotos"] = nextCollectionPhotos;
+        }
       }
     }
 
@@ -689,7 +717,10 @@ export async function PATCH(request: Request, { params }: Params) {
       }
     }
 
-    const withVehicles = await withJobVehicles(client, session);
+    const withVehicles = await rugPhotosForSession(
+      await withJobVehicles(client, session),
+      session
+    );
     return NextResponse.json(
       await bookingSignaturesForSession(withVehicles, doc, session)
     );
