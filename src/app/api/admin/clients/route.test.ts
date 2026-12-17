@@ -121,7 +121,7 @@ describe("GET /api/admin/clients", () => {
     expect(filter.role.$in).not.toContain("technician");
     expect(filter).not.toHaveProperty("disabledAt");
     expect(filter).not.toHaveProperty("lastLoginAt");
-    expect(String(chain.select.mock.calls[0][0])).not.toMatch(/password/i);
+    expect(String((chain.select.mock.calls[0] as unknown[])[0])).not.toMatch(/password/i);
     expect(chain.skip).toHaveBeenCalledWith(20);
     expect(chain.limit).toHaveBeenCalledWith(20);
   });

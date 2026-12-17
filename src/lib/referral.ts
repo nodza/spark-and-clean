@@ -44,7 +44,7 @@ export async function ensureClientReferralCode(
   if (!Types.ObjectId.isValid(userId)) return null;
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    const current = await User.findOne({ _id: userId, role: "client" })
+    const current = await User.findOne({ _id: userId, role: "client" } as never)
       .select("referralCode")
       .lean();
     if (!current) return null;
@@ -63,7 +63,7 @@ export async function ensureClientReferralCode(
             { referralCode: null },
             { referralCode: "" },
           ],
-        },
+        } as never,
         { $set: { referralCode: code } },
         { returnDocument: "after" }
       )
@@ -147,7 +147,7 @@ export async function creditReferrerOnce(
 
   return runInTransaction(async (session) => {
     const claimed = await User.findOneAndUpdate(
-      referralRewardClaimFilter(friendObjectId),
+      referralRewardClaimFilter(friendObjectId) as never,
       { $set: { referralRewardedAt: new Date() } },
       { returnDocument: "after", session }
     )
@@ -163,7 +163,7 @@ export async function creditReferrerOnce(
     }
 
     const updated = await User.updateOne(
-      { _id: referrerId },
+      { _id: referrerId } as never,
       { $inc: { "loyalty.punches": 1 } },
       { session }
     );
@@ -181,7 +181,7 @@ async function releaseReferralClaim(
   session: ClientSession
 ) {
   await User.updateOne(
-    { _id: friendId },
+    { _id: friendId } as never,
     { $unset: { referralRewardedAt: "" } },
     { session }
   );

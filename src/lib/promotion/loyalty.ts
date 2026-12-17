@@ -45,7 +45,7 @@ export async function deliveryClientId(booking: {
 }): Promise<string | null> {
   const linked = userIdString(booking.userId);
   if (linked) {
-    const owner = await User.findOne({ _id: linked, role: "client" })
+    const owner = await User.findOne({ _id: linked, role: "client" } as never)
       .select("_id")
       .lean();
     if (owner?._id) return linked;
@@ -88,7 +88,7 @@ export async function punchOnce(booking: LoyaltyPunchTarget): Promise<boolean> {
 
   try {
     const updated = await User.updateOne(
-      { _id: userId },
+      { _id: userId } as never,
       { $inc: { "loyalty.punches": 1 } }
     );
     if (updated.matchedCount !== 1) {
@@ -175,7 +175,7 @@ export async function redeemLoyaltyReward(
           {
             _id: userId,
             "loyalty.punches": { $gte: LOYALTY_PUNCHES_PER_REWARD },
-          },
+          } as never,
           {
             $inc: {
               "loyalty.punches": -LOYALTY_PUNCHES_PER_REWARD,

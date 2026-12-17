@@ -101,7 +101,11 @@ describe("vehicle display", () => {
     expect(mergeJobVehiclesFromDetail(listRow, detail)).toEqual(listRow);
     expect(
       mergeJobVehiclesFromDetail(
-        { ...listRow, assignedDriverId: "driver_sipho", collectionDate: "2026-10-27" },
+        {
+          ...listRow,
+          assignedDriverId: "driver_sipho",
+          collectionDate: "2026-10-27",
+        } as typeof detail,
         detail
       )
     ).toEqual({

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getSession = vi.fn();
 const findById = vi.fn();
 const countDocuments = vi.fn();
-const updateMany = vi.fn(() => ({
+const updateMany = vi.fn((..._args: unknown[]) => ({
   session: async () => ({}),
 }));
 

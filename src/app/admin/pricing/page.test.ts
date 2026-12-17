@@ -17,6 +17,7 @@ describe("CouponActions", () => {
       validFrom: null,
       validTo: null,
       city: null,
+      ownerName: null,
     };
 
     const html = renderToStaticMarkup(

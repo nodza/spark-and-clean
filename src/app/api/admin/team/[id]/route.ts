@@ -124,7 +124,7 @@ async function applyAdminChange(
           adminTier: "full",
           disabledAt: null,
           isActive: { $ne: false },
-        },
+        } as never,
         { $currentDate: { updatedAt: true } }
       ),
       dbSession
