@@ -229,9 +229,9 @@ const BookingSchema = new Schema(
       type: String,
       enum: ["gauteng", "cape-town"],
     },
-    /** One-way kilometres for the collection fee. Absent on older bookings. */
+    /** One-way kilometres from older per-kilometre fees. Absent on new bookings. */
     collectionDistanceKm: { type: Number, min: 0 },
-    /** Driver trips charged. Absent on older bookings. */
+    /** Driver trips on the booking. Absent on older bookings. */
     collectionTrips: { type: Number, min: 0, max: 2 },
     /** Collection fee in whole rands. Absent on older bookings. */
     collectionFeeRand: { type: Number, min: 0 },
