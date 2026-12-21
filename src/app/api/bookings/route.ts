@@ -363,7 +363,6 @@ export async function POST(request: Request) {
       city: typeof payload.city === "string" ? payload.city : "",
       coordinates,
     });
-    payload.collectionDistanceKm = collectionFee.distanceKm;
     payload.collectionTrips = collectionFee.trips;
     payload.collectionFeeRand = collectionFee.feeRand;
     payload.estimatedPriceMin =
