@@ -147,7 +147,10 @@ export default function ClientPaymentsPage() {
 
   useEffect(() => {
     if (!ready || !email) return;
-    void loadPayments();
+    const timer = window.setTimeout(() => {
+      void loadPayments();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [ready, email, loadPayments]);
 
   if (!ready || !email) return null;

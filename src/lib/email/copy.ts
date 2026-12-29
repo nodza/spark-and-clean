@@ -1,15 +1,22 @@
 import { branchContacts } from "@/data/branchContacts";
-import { bookingPageUrl } from "@/lib/email/appUrl";
+import { adminBookingUrl, bookingPageUrl, techJobUrl } from "@/lib/email/appUrl";
 import { formatBookingCollection } from "@/lib/localCalendarDate";
 import { amountDueCentsForBooking } from "@/lib/payments/deposit";
 import { netSucceededCents } from "@/lib/payments/ledger";
 import { LOYALTY_PUNCHES_PER_REWARD, LOYALTY_REWARD_VALUE_CENTS } from "@/lib/promotion/loyaltyReward";
 import { formatEmailRand } from "@/lib/email/money";
 import { formatQuoteRange } from "@/lib/priceFormat";
-import { bookingAddOnLabels, OPS_ADD_ON_COPY } from "@/lib/techUi";
+import { bookingRugs, rugNamesLabel } from "@/lib/bookingRugs";
+import { bookingAddOnLabels, OPS_ADD_ON_COPY, rugDimensionLabel } from "@/lib/techUi";
 import type { Booking } from "@/types/booking";
 import type { EmailLedgerRow, EmailTimelineStep, TransactionalEmail } from "@/lib/email/layout";
 import { getAppBaseUrl } from "@/lib/email/appUrl";
+import {
+  branchForBooking,
+  branchLabel,
+  isOfficeCollect,
+  isOfficeDropoff,
+} from "@/lib/handover";
 
 export type DriverMailContact = {
   name: string;
@@ -62,9 +69,33 @@ function collectionAddress(booking: Pick<Booking, "addressLine1" | "suburb">): s
   return [booking.addressLine1, booking.suburb].filter(Boolean).join(", ");
 }
 
-function itemLabel(booking: Pick<Booking, "rug">): string {
-  const type = booking.rug?.type?.trim() || "Rug";
-  return `1 rug · ${type}`;
+function fullAddress(
+  booking: Pick<Booking, "addressLine1" | "suburb" | "city">
+): string {
+  return [booking.addressLine1, booking.suburb, booking.city].filter(Boolean).join(", ");
+}
+
+function collectionWhen(booking: Booking): string {
+  const slot = slotWindow(booking.collectionSlot);
+  const day = dayLabel(booking.collectionDate, "EEEE d MMMM");
+  return [day || booking.collectionDate, slot.spaced].filter(Boolean).join(" · ");
+}
+
+function rugSummary(booking: Booking): string {
+  const lines = bookingRugs(booking);
+  if (lines.length <= 1) {
+    const rug = lines[0];
+    const addOns = bookingAddOnLabels(rug?.addOns ?? booking.addOns, OPS_ADD_ON_COPY);
+    const size = rugDimensionLabel(rug ?? booking.rug);
+    return [itemLabel(booking), size, addOns.join(", ")].filter(Boolean).join(" · ");
+  }
+  return lines
+    .map((line) => `${line.type?.trim() || "Rug"} · ${rugDimensionLabel(line)}`)
+    .join(" · ");
+}
+
+function itemLabel(booking: Booking): string {
+  return rugNamesLabel(booking);
 }
 
 function dayLabel(value: string | undefined, pattern: string): string {
@@ -116,16 +147,29 @@ export function bookingConfirmedEmail(booking: Booking): TransactionalEmail {
   const slot = slotWindow(booking.collectionSlot);
   const when = dayLabel(booking.collectionDate, "EEE d MMM");
   const longWhen = dayLabel(booking.collectionDate, "EEEE d MMMM");
+  const dropoff = isOfficeDropoff(booking);
+  const collect = isOfficeCollect(booking);
+  const branch = branchForBooking(booking);
+  const place = branchLabel(booking);
+  const intro = dropoff && collect
+    ? `Bring your rug to ${place}${branch ? `, ${branch.address}` : ""}. Collect it from the same branch when it is ready.`
+    : dropoff
+      ? `Drop your rug at ${place}${branch ? `, ${branch.address}` : ""}. We will deliver it back to ${collectionAddress(booking)}.`
+      : collect
+        ? `We'll collect from ${collectionAddress(booking)}. When it is clean, collect it from ${place}.`
+        : `We'll collect from ${collectionAddress(booking)}. You'll get an email the day before collection.`;
   return {
-    subject: `Your collection is booked — ${longWhen || booking.collectionDate}`,
-    preheader: `${booking.id} · ${itemLabel(booking)} · ${slot.compact} window`,
+    subject: dropoff
+      ? `Your drop-off is booked — ${longWhen || booking.collectionDate}`
+      : `Your collection is booked — ${longWhen || booking.collectionDate}`,
+    preheader: `${booking.id} · ${itemLabel(booking)} · ${dropoff ? "branch drop-off" : `${slot.compact} window`}`,
     eyebrow: "BOOKING CONFIRMED",
     heading: name ? `You're booked in, ${name}` : "You're booked in",
-    intro: `We'll collect from ${collectionAddress(booking)}. You'll get an email the day before collection.`,
+    intro,
     hero: {
-      label: "COLLECTION",
+      label: dropoff ? "DROP-OFF" : "COLLECTION",
       value: when || booking.collectionDate,
-      note: `${slot.spaced} window`,
+      note: dropoff ? place : `${slot.spaced} window`,
     },
     ledger: [
       { label: "Booking reference", value: booking.id },
@@ -247,12 +291,25 @@ export function deliveredEmail(
   const code = booking.promotion?.code?.trim() || booking.couponCode?.trim();
   const ledger: EmailLedgerRow[] = [
     {
-      label: `${booking.rug?.type?.trim() || "Rug"} cleaned`,
+      label: `${rugNamesLabel(booking)} cleaned`,
       value: formatEmailRand(gross),
     },
   ];
-  for (const label of bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY)) {
-    ledger.push({ label, value: "Included", tone: "good" });
+  const rugLines = bookingRugs(booking);
+  if (rugLines.length > 1) {
+    for (const [index, line] of rugLines.entries()) {
+      for (const label of bookingAddOnLabels(line.addOns, OPS_ADD_ON_COPY)) {
+        ledger.push({
+          label: `Rug ${index + 1} · ${label}`,
+          value: "Included",
+          tone: "good",
+        });
+      }
+    }
+  } else {
+    for (const label of bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY)) {
+      ledger.push({ label, value: "Included", tone: "good" });
+    }
   }
   ledger.push({ label: "Collection & delivery", value: "Free", tone: "good" });
   if (code && discount > 0) {
@@ -357,6 +414,57 @@ export function loyaltyRewardEmail(input: {
     cta: { label: "Book my free clean", href: `${getAppBaseUrl()}/book/rug` },
     links: [{ label: `View booking ${input.bookingId}`, href: bookingUrl }],
     footnote: "One reward per booking. The discount appears in your price summary at checkout.",
+  };
+}
+
+/** Ops inbox: one email per active full admin when a booking is created. */
+export function adminNewBookingEmail(booking: Booking): TransactionalEmail {
+  const name = booking.customer.name?.trim() || "Customer";
+  const when = collectionWhen(booking);
+  const phone = booking.customer.phone?.trim() || "No phone";
+  const email = booking.customer.email?.trim() || "No email";
+  return {
+    subject: `New booking ${booking.id}`,
+    preheader: `${name} · ${collectionAddress(booking) || "New collection"} · ${slotWindow(booking.collectionSlot).compact}`,
+    eyebrow: "NEW BOOKING",
+    heading: `New booking from ${name}`,
+    intro: `Collection is ${when || "not dated"} from ${fullAddress(booking) || "the address on the booking"}.`,
+    ledger: [
+      { label: "Booking reference", value: booking.id },
+      { label: "Customer", value: name },
+      { label: "Phone", value: phone },
+      { label: "Email", value: email },
+      { label: "Address", value: fullAddress(booking) || "No address" },
+      { label: "Collection", value: when || "No collection time" },
+      { label: "Rug", value: rugSummary(booking) },
+      { label: "Estimate", value: estimateValue(booking) },
+    ],
+    cta: { label: "Open booking", href: adminBookingUrl(booking.id) },
+    footnote: "Assign the driver from Assignments or Pickup zones. Editing this booking does not send this email again.",
+  };
+}
+
+/** The driver who was just assigned. Not sent when the same driver is saved again. */
+export function driverAssignedEmail(booking: Booking): TransactionalEmail {
+  const name = booking.customer.name?.trim() || "Customer";
+  const when = collectionWhen(booking);
+  const phone = booking.customer.phone?.trim() || "No phone on the booking";
+  return {
+    subject: `Collection assigned — ${booking.id}`,
+    preheader: `${name} · ${when || booking.collectionDate}`,
+    eyebrow: "NEW ASSIGNMENT",
+    heading: `Collect from ${emailFirstName(booking.customer.name) || name}`,
+    intro: `${when || "Collection time is on the booking"}. The address is ${fullAddress(booking) || "on the job"}. Call ${phone} if you need access details before you leave.`,
+    ledger: [
+      { label: "Booking reference", value: booking.id },
+      { label: "Customer", value: name },
+      { label: "Phone", value: phone },
+      { label: "Address", value: fullAddress(booking) || "No address" },
+      { label: "Date and time", value: when || "No collection time" },
+      { label: "Rug", value: rugSummary(booking) },
+    ],
+    cta: { label: "Open this job", href: techJobUrl(booking.id) },
+    footnote: `Questions before you leave? Call the branch on ${branchPhoneForCity(booking.city)}.`,
   };
 }
 

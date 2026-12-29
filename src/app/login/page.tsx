@@ -34,6 +34,11 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { locked, remainingLabel, startLock } = useSignInLock();
+  const [appliedEmailQuery, setAppliedEmailQuery] = useState(emailFromQuery);
+  if (emailFromQuery !== appliedEmailQuery) {
+    setAppliedEmailQuery(emailFromQuery);
+    if (emailFromQuery) setEmail(emailFromQuery);
+  }
 
   const ref = searchParams.get("ref");
   const signupParams = new URLSearchParams({
@@ -43,10 +48,6 @@ function LoginForm() {
   const signupHref = signupParams.toString()
     ? `/signup?${signupParams.toString()}`
     : "/signup";
-
-  useEffect(() => {
-    if (emailFromQuery) setEmail(emailFromQuery);
-  }, [emailFromQuery]);
 
   useEffect(() => {
     if (ready && isFullAccount(user)) {

@@ -15,7 +15,10 @@ export function useBookingLiveTracking(bookingId: string, enabled: boolean) {
     s.bookings.find((b) => b.id === bookingId)
   );
 
-  const [booking, setBooking] = useState<Booking | undefined>(undefined);
+  const [booking, setBooking] = useState<Booking | undefined>(storeBooking);
+  if (storeBooking && storeBooking !== booking) {
+    setBooking(storeBooking);
+  }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Booking id the latest 403 belonged to. Other ids stay unblocked. */
@@ -70,18 +73,14 @@ export function useBookingLiveTracking(bookingId: string, enabled: boolean) {
   useEffect(() => {
     mounted.current = true;
     if (!enabled) return;
-    void sync({ silent: false });
+    const timer = window.setTimeout(() => {
+      void sync({ silent: false });
+    }, 0);
     return () => {
       mounted.current = false;
+      window.clearTimeout(timer);
     };
   }, [enabled, sync]);
-
-  // Keep local view in sync when store updates (e.g. same-tab admin tools later)
-  useEffect(() => {
-    if (storeBooking) {
-      setBooking(storeBooking);
-    }
-  }, [storeBooking]);
 
   // Poll while tab is visible
   useEffect(() => {

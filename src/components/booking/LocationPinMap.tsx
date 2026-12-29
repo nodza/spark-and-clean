@@ -47,7 +47,9 @@ export function LocationPinMap({
   const abortRef = useRef<AbortController | null>(null);
   const onPinChangeRef = useRef(onPinChange);
   const emittedPin = useRef<string | null>(null);
-  onPinChangeRef.current = onPinChange;
+  useEffect(() => {
+    onPinChangeRef.current = onPinChange;
+  }, [onPinChange]);
 
   useEffect(() => {
     const key = `${latitude},${longitude}`;

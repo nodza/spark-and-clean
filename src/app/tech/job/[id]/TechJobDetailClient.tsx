@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -12,15 +12,17 @@ import {
   Phone,
   ShieldAlert,
 } from "lucide-react";
-import { RugPhotoGallery } from "@/components/booking/RugPhotoGallery";
+import { RugConditionNotices } from "@/components/booking/RugConditionNotices";
 import { TechAppShell } from "@/components/layout/TechAppShell";
 import { Button } from "@/components/ui/button";
 import { useRequireAuth } from "@/hooks/useRequireClientAuth";
-import { jobStopDate, jobStopSlot } from "@/lib/deliverySchedule";
 import {
-  bookingAddOnLabels,
+  jobStopDate,
+  jobStopDriverId,
+  jobStopSlot,
+} from "@/lib/deliverySchedule";
+import {
   formatBadgeDate,
-  isDisplayablePhotoUrl,
   paymentBadgeClass,
   slotTimeLabel,
   slotWindowLabel,
@@ -29,18 +31,29 @@ import {
 } from "@/lib/techUi";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useBookingLiveTracking } from "@/hooks/useBookingLiveTracking";
-import type { Booking } from "@/types/booking";
+import type { Booking, BookingRug } from "@/types/booking";
 import { formatServiceAreaLabel } from "@/types/user";
 import { cn } from "@/lib/utils";
 import { telHref } from "@/lib/phone";
 import { FieldMessagesPanel } from "@/components/booking/FieldMessagesPanel";
-import { DriverMeasurement } from "@/components/tech/DriverMeasurement";
-import { RugTagIntake } from "@/components/tech/RugTagIntake";
+import { bookingRugs } from "@/lib/bookingRugs";
 import {
-  hasRugTagCode,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ClientSignaturePad } from "@/components/tech/ClientSignaturePad";
+import {
+  everyRugTagged,
   isVanCollectStatus,
   isVanDeliverStatus,
 } from "@/lib/fieldStatus";
+import { TechJobRugCard } from "@/components/tech/TechJobRugCard";
+import { Textarea } from "@/components/ui/textarea";
 import {
   formatAssignedDriverLine,
   resolveJobVehicles,
@@ -53,6 +66,13 @@ type LoadState =
   | { kind: "forbidden" }
   | { kind: "not_found" }
   | { kind: "error"; message: string };
+
+type ClientStopConfirmation = {
+  signature: string;
+  confirmed?: boolean;
+  clientName?: string;
+  comments?: string;
+};
 
 function mapsUrl(booking: Booking): string {
   if (
@@ -78,7 +98,13 @@ export function TechJobDetailClient() {
   const rawId = params.id;
   const id = (Array.isArray(rawId) ? rawId[0] : rawId) ?? "";
   const { user, ready } = useRequireAuth(["technician"], "/tech/login");
-  const { fetchBookingById, updateBookingStatus, saveMeasuredSize } =
+  const {
+    fetchBookingById,
+    completeStop,
+    saveMeasuredSize,
+    savePickupDetails,
+    saveCollectionPhotos,
+  } =
     useBookingStore();
   const storeBooking = useBookingStore((s) =>
     s.bookings.find((b) => b.id === id)
@@ -93,13 +119,16 @@ export function TechJobDetailClient() {
   const [trackedId, setTrackedId] = useState(id);
   const loadSeq = useRef(0);
   if (id !== trackedId) {
-    loadSeq.current += 1;
     setTrackedId(id);
     setLoadState({ kind: id ? "loading" : "not_found" });
     setPendingStatus(null);
     setActionError(null);
-    fieldUpdateLock.current = false;
   }
+
+  useLayoutEffect(() => {
+    loadSeq.current += 1;
+    fieldUpdateLock.current = false;
+  }, [id]);
 
   // Poll API so status stays live without a hard refresh
   const tracking = useBookingLiveTracking(
@@ -131,7 +160,7 @@ export function TechJobDetailClient() {
         setLoadState({ kind: "not_found" });
         return;
       }
-      if (booking.assignedDriverId !== user.driverProfileId) {
+      if (jobStopDriverId(booking) !== user.driverProfileId) {
         setLoadState({ kind: "forbidden" });
         return;
       }
@@ -155,53 +184,68 @@ export function TechJobDetailClient() {
   }, [fetchBookingById, id, ready, user]);
 
   useEffect(() => {
-    void loadJob();
-  }, [loadJob]);
-
-  // A 403 for this id hides the address. A later successful fetch of the same
-  // id brings the job back (reassigned away, then assigned again).
-  useEffect(() => {
-    if (tracking.forbidden) {
-      loadSeq.current += 1;
-      setLoadState({ kind: "forbidden" });
-      return;
-    }
-
-    const confirmed = tracking.booking;
-    if (!confirmed || confirmed.id !== id || !user?.driverProfileId) return;
-    if (confirmed.assignedDriverId !== user.driverProfileId) return;
-
-    setLoadState((prev) => {
-      if (prev.kind !== "forbidden") return prev;
-      return { kind: "ready", booking: confirmed };
+    if (tracking.forbidden) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadJob();
     });
-  }, [tracking.forbidden, tracking.booking, id, user?.driverProfileId]);
+    return () => {
+      active = false;
+    };
+  }, [loadJob, tracking.forbidden]);
+
+  const confirmedTracking = tracking.booking;
+  if (tracking.forbidden) {
+    if (loadState.kind !== "forbidden") setLoadState({ kind: "forbidden" });
+  } else if (
+    confirmedTracking &&
+    confirmedTracking.id === id &&
+    user?.driverProfileId &&
+    jobStopDriverId(confirmedTracking) === user.driverProfileId &&
+    loadState.kind === "forbidden"
+  ) {
+    setLoadState({ kind: "ready", booking: confirmedTracking });
+  }
+
+  useLayoutEffect(() => {
+    if (!tracking.forbidden) return;
+    loadSeq.current += 1;
+  }, [tracking.forbidden]);
 
   // Reflect live store updates (poll / saved PATCH) into the detail UI.
   // Skip while a van update is in flight so a failed save cannot flash a new status.
   useEffect(() => {
-    if (fieldUpdateLock.current) return;
-    if (!storeBooking || !user?.driverProfileId) return;
-    if (storeBooking.assignedDriverId !== user.driverProfileId) {
-      setLoadState((prev) =>
-        prev.kind === "ready" && prev.booking.id === storeBooking.id
-          ? { kind: "forbidden" }
-          : prev
-      );
-      return;
-    }
-    setLoadState((prev) => {
-      if (prev.kind === "ready" && prev.booking.id === storeBooking.id) {
-        if (prev.booking === storeBooking) return prev;
-        return { kind: "ready", booking: storeBooking };
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || fieldUpdateLock.current) return;
+      if (!storeBooking || !user?.driverProfileId) return;
+      if (jobStopDriverId(storeBooking) !== user.driverProfileId) {
+        setLoadState((prev) =>
+          prev.kind === "ready" && prev.booking.id === storeBooking.id
+            ? { kind: "forbidden" }
+            : prev
+        );
+        return;
       }
-      return prev;
+      setLoadState((prev) => {
+        if (prev.kind === "ready" && prev.booking.id === storeBooking.id) {
+          if (prev.booking === storeBooking) return prev;
+          return { kind: "ready", booking: storeBooking };
+        }
+        return prev;
+      });
     });
+    return () => {
+      active = false;
+    };
   }, [storeBooking, user?.driverProfileId]);
 
-  const handleStatusUpdate = async (newStatus: "COLLECTED" | "DELIVERED") => {
+  const handleStatusUpdate = async (
+    newStatus: "COLLECTED" | "DELIVERED",
+    confirmation: ClientStopConfirmation
+  ): Promise<string | null> => {
     if (loadState.kind !== "ready" || pendingStatus || fieldUpdateLock.current) {
-      return;
+      return "This stop is already being saved.";
     }
     const bookingId = loadState.booking.id;
     const previous = loadState.booking;
@@ -210,7 +254,10 @@ export function TechJobDetailClient() {
     setActionError(null);
     setPendingStatus(newStatus);
 
-    const error = await updateBookingStatus(bookingId, newStatus);
+    const error = await completeStop(bookingId, {
+      status: newStatus,
+      ...confirmation,
+    });
     const saved = useBookingStore
       .getState()
       .bookings.find((candidate) => candidate.id === bookingId);
@@ -221,7 +268,7 @@ export function TechJobDetailClient() {
       setActionError(error ?? "Could not save this job. Try again.");
       toast.error(error ?? "Could not save this job. Try again.");
       setLoadState({ kind: "ready", booking: previous });
-      return;
+      return error ?? "Could not save this job. Try again.";
     }
 
     setLoadState({ kind: "ready", booking: saved });
@@ -230,13 +277,18 @@ export function TechJobDetailClient() {
 
     toast.success(
       newStatus === "COLLECTED"
-        ? "Marked collected — status saved"
-        : "Marked delivered — status saved"
+        ? "Marked as collected"
+        : "Marked as delivered"
     );
     router.push("/tech/dashboard");
+    return null;
   };
 
-  const handleSaveMeasurement = async (widthM: number, lengthM: number) => {
+  const handleSaveMeasurement = async (
+    widthM: number,
+    lengthM: number,
+    rugId?: string
+  ) => {
     if (loadState.kind !== "ready" || pendingStatus || fieldUpdateLock.current) {
       return "Could not save this size. Try again.";
     }
@@ -246,19 +298,22 @@ export function TechJobDetailClient() {
     fieldUpdateLock.current = true;
     setActionError(null);
 
-    const error = await saveMeasuredSize(bookingId, { widthM, lengthM });
+    const error = await saveMeasuredSize(bookingId, { widthM, lengthM, rugId });
     const readSaved = () =>
       useBookingStore
         .getState()
         .bookings.find((candidate) => candidate.id === bookingId);
 
     let saved = readSaved();
-    const priced = (booking: Booking | undefined) =>
-      booking != null &&
-      booking.rug.widthM === widthM &&
-      booking.rug.lengthM === lengthM &&
-      booking.measuredQuote != null &&
-      typeof booking.billing?.amountDueCents === "number";
+    const priced = (booking: Booking | undefined) => {
+      if (!booking?.measuredQuote || typeof booking.billing?.amountDueCents !== "number") {
+        return false;
+      }
+      const line =
+        bookingRugs(booking).find((rug) => rug.id === rugId) ??
+        bookingRugs(booking)[0];
+      return line?.widthM === widthM && line?.lengthM === lengthM;
+    };
 
     if (!error && !priced(saved)) {
       try {
@@ -288,6 +343,79 @@ export function TechJobDetailClient() {
     return null;
   };
 
+  const handleSaveCollectionPhotos = async (
+    collectionPhotos: string[],
+    rugId?: string
+  ) => {
+    if (loadState.kind !== "ready" || fieldUpdateLock.current) {
+      return "Could not save collection photos. Try again.";
+    }
+    const bookingId = loadState.booking.id;
+    const previous = loadState.booking;
+
+    fieldUpdateLock.current = true;
+    const error = await saveCollectionPhotos(bookingId, {
+      collectionPhotos,
+      rugId,
+    });
+    let saved = useBookingStore
+      .getState()
+      .bookings.find((candidate) => candidate.id === bookingId);
+
+    if (!error) {
+      try {
+        saved = (await fetchBookingById(bookingId)) ?? saved;
+      } catch {
+        saved =
+          useBookingStore
+            .getState()
+            .bookings.find((candidate) => candidate.id === bookingId) ?? saved;
+      }
+    }
+
+    if (error || !saved) {
+      fieldUpdateLock.current = false;
+      setLoadState({ kind: "ready", booking: previous });
+      return error ?? "Could not save collection photos. Try again.";
+    }
+
+    setLoadState({ kind: "ready", booking: saved });
+    fieldUpdateLock.current = false;
+    return null;
+  };
+
+  const handleSavePickupDetails = async (
+    rugColor: string,
+    specialNotes: string,
+    rugId?: string
+  ) => {
+    if (loadState.kind !== "ready" || fieldUpdateLock.current) {
+      return "Could not save rug details. Try again.";
+    }
+    const bookingId = loadState.booking.id;
+    const previous = loadState.booking;
+
+    fieldUpdateLock.current = true;
+    const error = await savePickupDetails(bookingId, {
+      rugColor,
+      specialNotes,
+      rugId,
+    });
+    const saved = useBookingStore
+      .getState()
+      .bookings.find((candidate) => candidate.id === bookingId);
+
+    if (error || !saved) {
+      fieldUpdateLock.current = false;
+      setLoadState({ kind: "ready", booking: previous });
+      return error ?? "Could not save rug details. Try again.";
+    }
+
+    setLoadState({ kind: "ready", booking: saved });
+    fieldUpdateLock.current = false;
+    return null;
+  };
+
   const showJob = loadState.kind === "ready";
 
   if (showJob) {
@@ -299,6 +427,8 @@ export function TechJobDetailClient() {
         actionError={actionError}
         onStatusUpdate={handleStatusUpdate}
         onSaveMeasurement={handleSaveMeasurement}
+        onSavePickupDetails={handleSavePickupDetails}
+        onSaveCollectionPhotos={handleSaveCollectionPhotos}
         onTagged={(booking) => setLoadState({ kind: "ready", booking })}
         onBack={() => router.push("/tech/dashboard")}
       />
@@ -398,29 +528,6 @@ function JobBlockedState({
   );
 }
 
-function JobPhotos({
-  conditionPhotos,
-  labelPhotos,
-}: {
-  conditionPhotos: string[];
-  labelPhotos: string[];
-}) {
-  if (conditionPhotos.length === 0 && labelPhotos.length === 0) {
-    return <p className="mt-1 text-xs text-[#9aa0a6]">No photos uploaded</p>;
-  }
-
-  return (
-    <div className="mt-2 space-y-3">
-      {conditionPhotos.length > 0 ? (
-        <RugPhotoGallery title="Condition" label="Condition" photos={conditionPhotos} />
-      ) : null}
-      {labelPhotos.length > 0 ? (
-        <RugPhotoGallery title="Label" label="Label" photos={labelPhotos} />
-      ) : null}
-    </div>
-  );
-}
-
 function JobContent({
   booking,
   driverName,
@@ -428,6 +535,8 @@ function JobContent({
   actionError,
   onStatusUpdate,
   onSaveMeasurement,
+  onSavePickupDetails,
+  onSaveCollectionPhotos,
   onTagged,
   onBack,
 }: {
@@ -436,13 +545,44 @@ function JobContent({
   pendingStatus: "COLLECTED" | "DELIVERED" | null;
   actionError: string | null;
   onTagged: (booking: Booking) => void;
-  onStatusUpdate: (status: "COLLECTED" | "DELIVERED") => void;
-  onSaveMeasurement: (widthM: number, lengthM: number) => Promise<string | null>;
+  onStatusUpdate: (
+    status: "COLLECTED" | "DELIVERED",
+    confirmation: ClientStopConfirmation
+  ) => Promise<string | null>;
+  onSaveMeasurement: (
+    widthM: number,
+    lengthM: number,
+    rugId?: string
+  ) => Promise<string | null>;
+  onSavePickupDetails: (
+    rugColor: string,
+    specialNotes: string,
+    rugId?: string
+  ) => Promise<string | null>;
+  onSaveCollectionPhotos: (
+    collectionPhotos: string[],
+    rugId?: string
+  ) => Promise<string | null>;
   onBack: () => void;
 }) {
+  const [savingPickupDetails, setSavingPickupDetails] = useState(false);
+  const [savingCollectionPhotos, setSavingCollectionPhotos] = useState(false);
+  const [collectNoticeOpen, setCollectNoticeOpen] = useState(false);
+  const [confirmationStatus, setConfirmationStatus] = useState<
+    "COLLECTED" | "DELIVERED" | null
+  >(null);
+  const [signature, setSignature] = useState<string | null>(null);
+  const [signaturePadKey, setSignaturePadKey] = useState(0);
+  const [deliveryConfirmed, setDeliveryConfirmed] = useState(false);
+  const [deliveryClientName, setDeliveryClientName] = useState("");
+  const [deliveryComments, setDeliveryComments] = useState("");
+  const [deliveryCommentsOpen, setDeliveryCommentsOpen] = useState(false);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
+
   const phone = booking.customer.phone?.trim() ?? "";
   const phoneHref = phone ? telHref(phone) : null;
-  const busy = pendingStatus !== null;
+  const busy =
+    pendingStatus !== null || savingPickupDetails || savingCollectionPhotos;
   const kind = techStopKind(booking.status);
   const vehicleLine = formatAssignedDriverLine(
     driverName,
@@ -452,15 +592,91 @@ function JobContent({
     isVanCollectStatus(booking.status) || pendingStatus === "COLLECTED";
   const canDeliver =
     isVanDeliverStatus(booking.status) || pendingStatus === "DELIVERED";
-  const hasTagCode = hasRugTagCode(booking.rug.tagCode);
+  const rugLines = bookingRugs(booking);
+  const hasTagCode = everyRugTagged(rugLines);
+  const canEditPickupDetails =
+    isVanCollectStatus(booking.status) && pendingStatus !== "COLLECTED";
 
-  function submitCollect() {
-    if (busy) return;
-    onStatusUpdate("COLLECTED");
+  async function submitCollectionPhotos(rug: BookingRug, photos: string[]) {
+    if (busy) return "Wait for the current save to finish.";
+    setSavingCollectionPhotos(true);
+    const error = await onSaveCollectionPhotos(photos, rug.id);
+    setSavingCollectionPhotos(false);
+    if (error) {
+      toast.error(error);
+      return error;
+    }
+    return null;
   }
-  const addOns = bookingAddOnLabels(booking.addOns);
-  const conditionPhotos = (booking.rug.photos ?? []).filter(isDisplayablePhotoUrl);
-  const labelPhotos = (booking.rug.labelPhotos ?? []).filter(isDisplayablePhotoUrl);
+
+  async function submitPickupDetails(
+    rug: BookingRug,
+    rugColor: string,
+    specialNotes: string
+  ) {
+    if (busy) return;
+    setSavingPickupDetails(true);
+    const error = await onSavePickupDetails(rugColor, specialNotes, rug.id);
+    setSavingPickupDetails(false);
+    if (error) {
+      toast.error(error);
+      return error;
+    }
+    toast.success("Rug details saved.");
+    return null;
+  }
+
+  function openConfirmation(status: "COLLECTED" | "DELIVERED") {
+    if (busy) return;
+    setConfirmationStatus(status);
+    setSignature(null);
+    setSignaturePadKey((key) => key + 1);
+    setDeliveryConfirmed(false);
+    setDeliveryClientName("");
+    setDeliveryComments("");
+    setDeliveryCommentsOpen(false);
+    setConfirmationError(null);
+  }
+
+  function acknowledgeCollectNotice() {
+    if (busy) return;
+    setCollectNoticeOpen(false);
+    openConfirmation("COLLECTED");
+  }
+
+  async function submitConfirmation() {
+    if (!confirmationStatus || busy) return;
+    if (!signature) {
+      setConfirmationError("Ask the client to sign before continuing.");
+      return;
+    }
+    if (confirmationStatus === "DELIVERED" && !deliveryConfirmed) {
+      setConfirmationError("The client must confirm the delivery condition.");
+      return;
+    }
+    if (confirmationStatus === "DELIVERED" && !deliveryClientName.trim()) {
+      setConfirmationError("Enter the client's name.");
+      return;
+    }
+
+    setConfirmationError(null);
+    const error = await onStatusUpdate(confirmationStatus, {
+      signature,
+      ...(confirmationStatus === "DELIVERED"
+        ? {
+            confirmed: deliveryConfirmed,
+            clientName: deliveryClientName,
+            comments: deliveryComments,
+          }
+        : {}),
+    });
+    if (error) {
+      setConfirmationError(error);
+      // Punch rollback (and similar) invalidates the stored signature — force a fresh pad.
+      setSignature(null);
+      setSignaturePadKey((key) => key + 1);
+    }
+  }
 
   const needsTag = canCollect && !hasTagCode && !busy;
   const showActionBar = canCollect || canDeliver;
@@ -483,7 +699,9 @@ function JobContent({
           id="collect-tag-hint"
           className="mb-2 text-center text-xs font-semibold text-[#6b7280]"
         >
-          Attach a tag code before collecting.
+          {rugLines.length > 1
+            ? "Tag every rug before collecting."
+            : "Attach a tag code before collecting."}
         </p>
       ) : null}
       {canCollect ? (
@@ -492,15 +710,16 @@ function JobContent({
           disabled={busy || !hasTagCode}
           aria-busy={pendingStatus === "COLLECTED"}
           aria-describedby={needsTag ? "collect-tag-hint" : undefined}
+          aria-haspopup="dialog"
           onClick={() => {
-            if (hasTagCode) submitCollect();
+            if (hasTagCode) setCollectNoticeOpen(true);
           }}
           className={cn(actionButtonClass, "bg-navy hover:bg-[#001a6e] active:bg-[#000833]")}
         >
           {pendingStatus === "COLLECTED" ? (
             <Loader2 className="size-5 animate-spin" aria-hidden />
           ) : null}
-          {pendingStatus === "COLLECTED" ? "Saving…" : "Mark as collected"}
+          {pendingStatus === "COLLECTED" ? "Saving…" : "Collect with signature"}
         </button>
       ) : null}
       {canDeliver ? (
@@ -508,7 +727,7 @@ function JobContent({
           type="button"
           disabled={busy}
           aria-busy={pendingStatus === "DELIVERED"}
-          onClick={() => onStatusUpdate("DELIVERED")}
+          onClick={() => openConfirmation("DELIVERED")}
           className={cn(
             actionButtonClass,
             "bg-[#0a7a63] hover:bg-[#086b56] active:bg-[#065a48]"
@@ -519,7 +738,7 @@ function JobContent({
           ) : (
             <CheckCircle2 className="size-5" aria-hidden />
           )}
-          {pendingStatus === "DELIVERED" ? "Saving…" : "Mark as delivered"}
+          {pendingStatus === "DELIVERED" ? "Saving…" : "Confirm delivery"}
         </button>
       ) : null}
     </div>
@@ -527,6 +746,48 @@ function JobContent({
 
   return (
     <TechAppShell activeTab="job" actionBar={actionBar}>
+      <Dialog
+        open={collectNoticeOpen && canCollect}
+        onOpenChange={setCollectNoticeOpen}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="max-h-[min(100dvh-2rem,36rem)] gap-4 overflow-y-auto rounded-2xl p-5 sm:max-w-md"
+        >
+          <DialogHeader className="space-y-1.5 text-left">
+            <DialogTitle className="text-xl font-extrabold tracking-tight text-navy">
+              Before the client signs
+            </DialogTitle>
+            <DialogDescription className="text-[13.5px] leading-relaxed text-[#6b7280]">
+              Hand them the phone. These are the same condition notes they accepted when they booked.
+            </DialogDescription>
+          </DialogHeader>
+          <RugConditionNotices
+            id="collection-rug-condition"
+            variant="collection"
+            showHeading={false}
+          />
+          <div className="flex flex-col gap-2">
+            <DialogClose asChild>
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-center rounded-full border border-[#e3e7ed] bg-white text-[14px] font-extrabold text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2"
+              >
+                Back
+              </button>
+            </DialogClose>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={acknowledgeCollectNotice}
+              className="flex h-[50px] w-full items-center justify-center rounded-full bg-navy text-[14.5px] font-extrabold text-white hover:bg-[#001a6e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              Continue to signature
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <div className="pb-2">
       <button
         type="button"
@@ -635,47 +896,45 @@ function JobContent({
         </div>
       </section>
 
-      <p className="mb-2.5 mt-[22px] text-[10.5px] font-extrabold tracking-[0.13em] text-[#9aa0a6]">
-        ITEMS TO COLLECT
-      </p>
-      <div className="rounded-xl border border-[#e3e7ed] bg-white px-[15px] py-3.5">
-        <div className="text-sm font-bold text-navy">{booking.rug.type}</div>
-        <DriverMeasurement
-          booking={booking}
-          disabled={busy}
-          onSave={onSaveMeasurement}
-        />
-
-        <div className="mt-3">
-          <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
-            ADD-ONS
-          </div>
-          {addOns.length > 0 ? (
-            <ul className="mt-1.5 flex flex-wrap gap-1.5">
-              {addOns.map((label) => (
-                <li
-                  key={label}
-                  className="rounded-full border border-[#e3e7ed] bg-[#f5f7fa] px-2.5 py-1 text-[11px] font-bold text-navy"
-                >
-                  {label}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-1 text-xs text-[#9aa0a6]">None</p>
-          )}
+      <div className="mb-3 mt-[22px] flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[10.5px] font-extrabold tracking-[0.13em] text-[#9aa0a6]">
+            ITEMS TO COLLECT
+          </p>
+          <p className="mt-1 text-[13px] leading-snug text-[#6b7280]">
+            {rugLines.length === 1
+              ? "Measure and tag before you leave. Collection photos are optional."
+              : `${rugLines.length} rugs.`}
+          </p>
         </div>
-
-        <div className="mt-3">
-          <div className="text-[10px] font-extrabold tracking-[0.12em] text-[#9aa0a6]">
-            PHOTOS
-          </div>
-          <JobPhotos
-            key={booking.id}
-            conditionPhotos={conditionPhotos}
-            labelPhotos={labelPhotos}
+        {rugLines.length > 1 ? (
+          <span className="shrink-0 rounded-full bg-[#f0f2f6] px-2.5 py-1 text-[11px] font-extrabold text-navy">
+            {rugLines.length}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-4">
+        {rugLines.map((rug, index) => (
+          <TechJobRugCard
+            key={rug.id}
+            booking={booking}
+            rug={rug}
+            index={index}
+            total={rugLines.length}
+            busy={busy}
+            canCollect={canCollect}
+            canEditPickupDetails={canEditPickupDetails}
+            savingPickupDetails={savingPickupDetails}
+            onSaveMeasurement={onSaveMeasurement}
+            onSavePickupDetails={(color, notes) =>
+              submitPickupDetails(rug, color, notes)
+            }
+            onSaveCollectionPhotos={(photos) =>
+              submitCollectionPhotos(rug, photos)
+            }
+            onTagged={onTagged}
           />
-        </div>
+        ))}
       </div>
       <p className="mb-2.5 mt-[22px] text-[10.5px] font-extrabold tracking-[0.13em] text-[#9aa0a6]">
         FIELD MESSAGES
@@ -693,12 +952,6 @@ function JobContent({
       </div>
 
       <div className="mt-[22px]">
-        {canCollect ? (
-          <div className="mb-3">
-            <RugTagIntake booking={booking} onTagged={onTagged} />
-          </div>
-        ) : null}
-
         {!pendingStatus && booking.status === "COLLECTED" ? (
           <div className="rounded-full border border-[#e3e7ed] bg-white py-3.5 text-center text-sm font-bold text-[#9aa0a6]">
             Collected
@@ -719,6 +972,111 @@ function JobContent({
         ) : null}
       </div>
       </div>
+
+      <Dialog
+        open={confirmationStatus !== null}
+        onOpenChange={(open) => {
+          if (!open && !pendingStatus) setConfirmationStatus(null);
+        }}
+      >
+        <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+          <div className="space-y-4 overflow-y-auto px-6 pt-6">
+            <DialogHeader>
+              <DialogTitle>
+                {confirmationStatus === "COLLECTED"
+                  ? "Client collection signature"
+                  : "Confirm rug delivery"}
+              </DialogTitle>
+              <DialogDescription>
+                The client must be present to sign. If they are not home, do not
+                complete this stop; return and try again later.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-2">
+              <p className="text-sm font-bold text-navy">Client signature</p>
+              <ClientSignaturePad key={signaturePadKey} onChange={setSignature} />
+            </div>
+
+            {confirmationStatus === "DELIVERED" ? (
+              <div className="space-y-4">
+                <label className="flex items-start gap-3 rounded-xl border border-[#d9dee8] p-3 text-sm leading-relaxed text-[#32373c]">
+                  <input
+                    type="checkbox"
+                    checked={deliveryConfirmed}
+                    onChange={(event) => setDeliveryConfirmed(event.target.checked)}
+                    className="mt-1 size-4 accent-[#0a7a63]"
+                  />
+                  <span>
+                    I can confirm that the above rug(s) have been delivered after
+                    cleaning and returned in clean and satisfactory condition.
+                  </span>
+                </label>
+                <label className="block text-sm font-bold text-navy">
+                  Client name
+                  <input
+                    value={deliveryClientName}
+                    onChange={(event) => setDeliveryClientName(event.target.value)}
+                    maxLength={120}
+                    autoComplete="name"
+                    className="mt-1.5 h-11 w-full rounded-lg border border-[#d9dee8] px-3 font-normal text-[#32373c] outline-none focus-visible:ring-2 focus-visible:ring-teal"
+                  />
+                </label>
+                {deliveryCommentsOpen ? (
+                  <label className="block text-sm font-bold text-navy">
+                    Comments (optional)
+                    <Textarea
+                      value={deliveryComments}
+                      onChange={(event) => setDeliveryComments(event.target.value)}
+                      maxLength={1000}
+                      rows={3}
+                      className="mt-1.5 font-normal"
+                    />
+                  </label>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryCommentsOpen(true)}
+                    className="text-sm font-semibold text-[#0a7a63] underline-offset-2 hover:underline"
+                  >
+                    Add comments (optional)
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {confirmationError ? (
+              <p className="text-sm font-semibold text-[#b33232]" role="alert">
+                {confirmationError}
+              </p>
+            ) : null}
+          </div>
+
+          <DialogFooter className="sticky bottom-0 border-t border-[#e8ecf2] bg-white px-6 py-4 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirmationStatus(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                busy ||
+                !signature ||
+                (confirmationStatus === "DELIVERED" &&
+                  (!deliveryConfirmed || !deliveryClientName.trim()))
+              }
+              onClick={() => void submitConfirmation()}
+            >
+              {pendingStatus ? "Saving…" : "Save and complete stop"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </TechAppShell>
   );
 }
+

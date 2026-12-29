@@ -72,14 +72,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
-    void refresh(false);
+    let active = true;
+    void loadUser(false).then((next) => {
+      if (!active) return;
+      setUser(next);
+      setReady(true);
+    });
 
     const onAuth = () => {
       // Re-read session after login/register/logout elsewhere
       void refresh(true);
     };
     window.addEventListener(AUTH_EVENT, onAuth);
-    return () => window.removeEventListener(AUTH_EVENT, onAuth);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_EVENT, onAuth);
+    };
   }, [refresh]);
 
   const logout = useCallback(async () => {

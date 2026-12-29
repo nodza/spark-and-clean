@@ -10,11 +10,10 @@ import {
   Clock,
   Layers,
   MapPin,
-  Ruler,
-  Sparkles,
   Ticket,
   type LucideIcon,
 } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useBookingLiveTracking } from "@/hooks/useBookingLiveTracking";
 import { BOOKING_STATUSES, isPaymentStatus } from "@/lib/bookingPatchFields";
@@ -25,6 +24,14 @@ import {
   effectiveDeliveryDriverId,
   hasDeliverySchedule,
 } from "@/lib/deliverySchedule";
+import {
+  branchForBooking,
+  branchLabel,
+  isDriverCollection,
+  isDriverDelivery,
+  isOfficeCollect,
+  isOfficeDropoff,
+} from "@/lib/handover";
 import {
   bookingCalendarDate,
   formatBookingCollection,
@@ -66,21 +73,16 @@ import {
   paymentStatusVariant,
 } from "@/components/admin/bookingBadges";
 import { BookingReceipts } from "@/components/admin/BookingReceipts";
-import { MeasuredSizeEditor } from "@/components/admin/MeasuredSizeCard";
-import { RugTagIntake } from "@/components/tech/RugTagIntake";
+import { bookingRugs } from "@/lib/bookingRugs";
+import { AdminJobRugCard } from "@/components/admin/AdminJobRugCard";
 import { FieldMessagesPanel } from "@/components/booking/FieldMessagesPanel";
-import { 
-  bookingAddOnLabels, 
-  isDisplayablePhotoUrl, 
-  OPS_ADD_ON_COPY, 
-  rugDimensionLabel } from "@/lib/techUi";
 import { RugPhotoGallery } from "@/components/booking/RugPhotoGallery";
 import {
   formatAssignedDriverLine,
   resolveJobVehicles,
 } from "@/lib/vehicle";
 import { formatQuoteRange, formatRandCents } from "@/lib/priceFormat";
-import { amountDueCentsForBooking } from "@/lib/payments/deposit";
+import { amountDueCentsForBooking, refundOverageCents } from "@/lib/payments/deposit";
 import type { WorkshopActivityEntry } from "@/types/workshop";
 
 const STATUS_OPTIONS = BOOKING_STATUSES;
@@ -137,27 +139,54 @@ function JobDetailLabel({
   );
 }
 
-function addOnLabels(booking: Booking): string[] {
-  return bookingAddOnLabels(booking.addOns, OPS_ADD_ON_COPY);
+function CollectionFeeNote({ booking }: { booking: Booking }) {
+  const fee = booking.collectionFeeRand;
+  if (typeof fee !== "number" || fee <= 0) return null;
+  const collect = isDriverCollection(booking);
+  const deliver = isDriverDelivery(booking);
+  const feeName =
+    collect && deliver
+      ? "collection and delivery fee"
+      : collect
+        ? "collection fee"
+        : "delivery fee";
+  return (
+    <p className="text-meta mt-[4px]" style={{ color: "#6b7280" }}>
+      Includes a R{fee} {feeName}
+    </p>
+  );
 }
 
-function RugPhotoCard({
+function SignatureEvidenceCard({
   title,
-  photos,
+  signatureUrl,
+  details,
 }: {
   title: string;
-  photos?: string[];
+  signatureUrl?: string;
+  details: ReactNode;
 }) {
-  const visible = (photos ?? []).filter(isDisplayablePhotoUrl);
-  if (visible.length === 0) return null;
   return (
     <div className="ds-card">
       <div className="text-card-title" style={{ color: "#000b49" }}>
         {title}
       </div>
-      <div className="mt-[14px]">
-        <RugPhotoGallery title={title} photos={visible} />
+      <div className="mt-[10px] text-body" style={{ color: "#32373c" }}>
+        {details}
       </div>
+      {signatureUrl ? (
+        <div className="mt-[14px]">
+          <RugPhotoGallery
+            title={title}
+            label="Client signature"
+            photos={[signatureUrl]}
+          />
+        </div>
+      ) : (
+        <p className="text-meta mt-[8px]" style={{ color: "#9aa0a6" }}>
+          No signature recorded
+        </p>
+      )}
     </div>
   );
 }
@@ -272,6 +301,10 @@ function AssignedDriverSummary({
 export default function AdminBookingDetail() {
   const params = useParams();
   const id = String(params.id ?? "");
+  const { user, ready: authReady } = useAuth();
+  const canRefund =
+    authReady && user?.role === "admin" && user.adminTier === "full";
+  const [receiptNonce, setReceiptNonce] = useState(0);
   const {
     bookings,
     fetchBookingById,
@@ -281,6 +314,7 @@ export default function AdminBookingDetail() {
     scheduleDelivery,
   } = useBookingStore();
   const booking = bookings.find((candidate) => candidate.id === id);
+  const rugLines = booking ? bookingRugs(booking) : [];
 
   // Live status from tech Mark Collected / other ops — no hard refresh needed
   useBookingLiveTracking(id, Boolean(id));
@@ -371,7 +405,11 @@ export default function AdminBookingDetail() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoadState(booking ? "ready" : "loading");
+    const timer = window.setTimeout(() => {
+      setLoadState(booking ? "ready" : "loading");
+      void loadNotes();
+      void loadWorkshopActivity();
+    }, 0);
 
     void fetch("/api/drivers", { credentials: "include" })
       .then((r) => r.json())
@@ -398,11 +436,9 @@ export default function AdminBookingDetail() {
         if (!cancelled) setLoadState("missing");
       });
 
-    void loadNotes();
-    void loadWorkshopActivity();
-
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
     // Show cached row immediately; refresh this id from S1 without refetching the full list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -411,8 +447,8 @@ export default function AdminBookingDetail() {
   useEffect(() => {
     const assignedId = booking?.assignedDriverId;
     if (!assignedId || drivers.some((driver) => driver.id === assignedId)) {
-      setInactiveAssigned(null);
-      return;
+      const timer = window.setTimeout(() => setInactiveAssigned(null), 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;
@@ -452,79 +488,98 @@ export default function AdminBookingDetail() {
         .join("\n")
     : null;
 
+  const hasBooking = Boolean(booking);
+  const bookingId = booking?.id;
+  const deliveryDateValue = booking?.deliveryDate;
+  const deliverySlotValue = booking?.deliverySlot;
+  const deliveryDriverIdValue = booking?.deliveryDriverId;
+  const assignedDriverIdValue = booking?.assignedDriverId;
+  const bookingStatus = booking?.status;
+
   useEffect(() => {
-    if (!booking) return;
-    if (hasDeliverySchedule(booking)) {
-      setDeliveryDate(bookingCalendarDate(booking.deliveryDate!) ?? "");
-      setDeliverySlot(
-        booking.deliverySlot === "AFTERNOON" ? "AFTERNOON" : "MORNING"
-      );
-      setDeliveryDriverId(effectiveDeliveryDriverId(booking) || "unassigned");
-      return;
-    }
-    setDeliveryDate(localCalendarDate());
-    setDeliverySlot("MORNING");
-    setDeliveryDriverId(booking.assignedDriverId || "unassigned");
+    if (!hasBooking) return;
+    const timer = window.setTimeout(() => {
+      const schedule = {
+        deliveryDate: deliveryDateValue,
+        deliverySlot: deliverySlotValue,
+        deliveryDriverId: deliveryDriverIdValue,
+        assignedDriverId: assignedDriverIdValue,
+      };
+      if (hasDeliverySchedule(schedule)) {
+        setDeliveryDate(bookingCalendarDate(deliveryDateValue!) ?? "");
+        setDeliverySlot(
+          deliverySlotValue === "AFTERNOON" ? "AFTERNOON" : "MORNING"
+        );
+        setDeliveryDriverId(effectiveDeliveryDriverId(schedule) || "unassigned");
+        return;
+      }
+      setDeliveryDate(localCalendarDate());
+      setDeliverySlot("MORNING");
+      setDeliveryDriverId(assignedDriverIdValue || "unassigned");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [
-    booking?.id,
-    booking?.deliveryDate,
-    booking?.deliverySlot,
-    booking?.deliveryDriverId,
-    booking?.assignedDriverId,
-    booking?.status,
+    hasBooking,
+    bookingId,
+    deliveryDateValue,
+    deliverySlotValue,
+    deliveryDriverIdValue,
+    assignedDriverIdValue,
+    bookingStatus,
   ]);
 
   useEffect(() => {
-    if (!booking) {
-      setDayVehicles([]);
-      return;
-    }
-    const deliveryLeg =
-      booking.status === "READY" && hasDeliverySchedule(booking);
-    const driverId = deliveryLeg
-      ? effectiveDeliveryDriverId(booking)
-      : booking.assignedDriverId?.trim();
-    const dayRaw = deliveryLeg
-      ? booking.deliveryDate
-      : booking.collectionDate;
-    const day = dayRaw ? bookingCalendarDate(dayRaw) : null;
-    if (!driverId || !day) {
-      setDayVehicles([]);
-      return;
-    }
-
-    // Detail GET/PATCH already resolved the day log (including none).
-    if (dayVehiclesFromPayload) {
-      setDayVehicles(booking?.dayVehicles ?? []);
-      return;
-    }
-
-    // List-cache row has no dayVehicles — load Day sheet for this date.
-    setDayVehicles([]);
     let cancelled = false;
-    void fetch(
-      `/api/admin/vehicle-days?date=${encodeURIComponent(day)}`,
-      { credentials: "include" }
-    )
-      .then(async (res) => {
-        const data = (await res.json().catch(() => ({}))) as {
-          entries?: ClientVehicleDayUse[];
-        };
-        if (!res.ok || cancelled) return;
-        const rows = Array.isArray(data.entries) ? data.entries : [];
-        setDayVehicles(
-          rows
-            .filter((row) => row.driverId === driverId)
-            .map((row) => ({ label: row.label, plate: row.plate }))
-            .filter((row) => row.label.trim() || row.plate.trim())
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setDayVehicles([]);
-      });
+    const timer = window.setTimeout(() => {
+      if (!booking) {
+        setDayVehicles([]);
+        return;
+      }
+      const deliveryLeg =
+        booking.status === "READY" && hasDeliverySchedule(booking);
+      const driverId = deliveryLeg
+        ? effectiveDeliveryDriverId(booking)
+        : booking.assignedDriverId?.trim();
+      const dayRaw = deliveryLeg
+        ? booking.deliveryDate
+        : booking.collectionDate;
+      const day = dayRaw ? bookingCalendarDate(dayRaw) : null;
+      if (!driverId || !day) {
+        setDayVehicles([]);
+        return;
+      }
+
+      if (dayVehiclesFromPayload) {
+        setDayVehicles(booking?.dayVehicles ?? []);
+        return;
+      }
+
+      setDayVehicles([]);
+      void fetch(
+        `/api/admin/vehicle-days?date=${encodeURIComponent(day)}`,
+        { credentials: "include" }
+      )
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            entries?: ClientVehicleDayUse[];
+          };
+          if (!res.ok || cancelled) return;
+          const rows = Array.isArray(data.entries) ? data.entries : [];
+          setDayVehicles(
+            rows
+              .filter((row) => row.driverId === driverId)
+              .map((row) => ({ label: row.label, plate: row.plate }))
+              .filter((row) => row.label.trim() || row.plate.trim())
+          );
+        })
+        .catch(() => {
+          if (!cancelled) setDayVehicles([]);
+        });
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [
     booking,
@@ -537,11 +592,11 @@ export default function AdminBookingDetail() {
     dayVehiclesKey,
   ]);
 
+  const assignedDriverId = booking?.assignedDriverId;
   const assigned = useMemo(
     () =>
-      drivers.find((d) => d.id === booking?.assignedDriverId) ||
-      inactiveAssigned,
-    [drivers, inactiveAssigned, booking?.assignedDriverId]
+      drivers.find((d) => d.id === assignedDriverId) || inactiveAssigned,
+    [drivers, inactiveAssigned, assignedDriverId]
   );
 
   const addNote = async () => {
@@ -754,6 +809,7 @@ export default function AdminBookingDetail() {
                         booking.measuredQuote.estimatedPriceMax
                       )}
                     </p>
+                    <CollectionFeeNote booking={booking} />
                   </>
                 ) : (
                   <>
@@ -769,6 +825,7 @@ export default function AdminBookingDetail() {
                     <p className="text-meta" style={{ color: "#9aa0a6" }}>
                       Estimated total
                     </p>
+                    <CollectionFeeNote booking={booking} />
                   </>
                 )}
               </div>
@@ -783,68 +840,38 @@ export default function AdminBookingDetail() {
                   Refund needed
                 </p>
                 <p className="text-body mt-[6px]" style={{ color: "#7a2424" }}>
-                  {formatRandCents(booking.billing?.amountPaidCents ?? 0)} has been
-                  paid and the final amount due is{" "}
-                  {formatRandCents(amountDueCentsForBooking(booking))}. Refund the
-                  difference of{" "}
-                  {formatRandCents(
-                    Math.max(
-                      0,
-                      (booking.billing?.amountPaidCents ?? 0) -
-                        amountDueCentsForBooking(booking)
-                    )
-                  )}
-                  .
+                  The final amount due is{" "}
+                  {formatRandCents(amountDueCentsForBooking(booking))}. Refund{" "}
+                  {formatRandCents(refundOverageCents(booking))}, which is still held
+                  above that price.
                 </p>
               </div>
             ) : null}
 
             <BookingReceipts
               bookingId={booking.id}
-              refreshKey={booking.paymentStatus}
+              canRefund={canRefund}
+              suggestedCents={refundOverageCents(booking)}
+              refreshKey={`${booking.paymentStatus}:${booking.billing?.amountPaidCents ?? 0}:${receiptNonce}`}
+              onRefunded={() => {
+                setReceiptNonce((current) => current + 1);
+                void fetchBookingById(booking.id);
+              }}
             />
 
-            <div className="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(320px,24rem)]">
+            <div className="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(260px,17rem)]">
               <div className="flex min-w-0 flex-col gap-[18px]">
                 <div className="ds-card">
                   <div className="text-card-title" style={{ color: "#000b49" }}>
                     Job details
                   </div>
-                  <div className="mt-[16px] grid grid-cols-1 gap-[14px] sm:grid-cols-2">
+                  <div className="mt-[16px] grid grid-cols-1 items-start gap-[14px] sm:grid-cols-2">
                     <div>
-                      <JobDetailLabel icon={Layers}>Rug type</JobDetailLabel>
+                      <JobDetailLabel icon={Layers}>Rugs</JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {booking.rug.type}
-                      </p>
-                    </div>
-                    <div>
-                      <JobDetailLabel
-                        icon={Ruler}
-                        action={
-                          <MeasuredSizeEditor
-                            booking={booking}
-                            onUpdated={(next) => {
-                              useBookingStore.setState((state) => ({
-                                bookings: state.bookings.map((row) =>
-                                  row.id === next.id
-                                    ? {
-                                        ...next,
-                                        dayVehicles: row.dayVehicles ?? next.dayVehicles,
-                                        standingVehicle:
-                                          row.standingVehicle ?? next.standingVehicle,
-                                        technician: row.technician ?? next.technician,
-                                      }
-                                    : row
-                                ),
-                              }));
-                            }}
-                          />
-                        }
-                      >
-                        Dimensions
-                      </JobDetailLabel>
-                      <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {rugDimensionLabel(booking.rug)}
+                        {rugLines.length === 1
+                          ? rugLines[0]?.type || "1 rug"
+                          : `${rugLines.length} rugs`}
                       </p>
                     </div>
                     <div>
@@ -854,14 +881,47 @@ export default function AdminBookingDetail() {
                       </p>
                     </div>
                     <div>
-                      <JobDetailLabel icon={Clock}>Time slot</JobDetailLabel>
+                      <JobDetailLabel icon={Clock}>
+                        {isOfficeDropoff(booking) ? "Arrival" : "Time slot"}
+                      </JobDetailLabel>
                       <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
-                        {booking.collectionSlot}
+                        {isOfficeDropoff(booking)
+                          ? `Drop-off at ${branchLabel(booking)}`
+                          : booking.collectionSlot || "—"}
                       </p>
                     </div>
+                    {booking.couponCode || booking.promotion?.code ? (
+                      <div>
+                        <JobDetailLabel icon={Ticket}>Coupon</JobDetailLabel>
+                        <p className="text-body mt-[4px] tabular" style={{ color: "#32373c" }}>
+                          {booking.promotion?.code || booking.couponCode}
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
+                  {isOfficeDropoff(booking) || isOfficeCollect(booking) ? (
+                    <div className="mt-[16px]">
+                      <JobDetailLabel icon={MapPin}>Branch</JobDetailLabel>
+                      <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
+                        {branchLabel(booking)}
+                      </p>
+                      <p className="text-meta mt-[2px]" style={{ color: "#9aa0a6" }}>
+                        {branchForBooking(booking)?.address}
+                        {isOfficeCollect(booking)
+                          ? " · Client collects the rug here"
+                          : ""}
+                        {isOfficeDropoff(booking)
+                          ? " · Client drops the rug here"
+                          : ""}
+                      </p>
+                    </div>
+                  ) : null}
                   <div className="mt-[16px]">
-                    <JobDetailLabel icon={MapPin}>Address</JobDetailLabel>
+                    <JobDetailLabel icon={MapPin}>
+                      {isOfficeDropoff(booking) && !isOfficeCollect(booking)
+                        ? "Delivery address"
+                        : "Address"}
+                    </JobDetailLabel>
                     <p className="text-body mt-[4px]" style={{ color: "#32373c" }}>
                       {booking.addressLine1}
                     </p>
@@ -870,45 +930,95 @@ export default function AdminBookingDetail() {
                       {formatServiceAreaLabel(booking.city)}
                     </p>
                   </div>
-                  <div className="mt-[16px]">
-                    <JobDetailLabel icon={Sparkles}>Add-ons</JobDetailLabel>
-                    <div className="mt-[8px] flex flex-wrap gap-[8px]">
-                      {addOnLabels(booking).length === 0 ? (
-                        <span className="text-meta" style={{ color: "#9aa0a6" }}>
-                          None
-                        </span>
-                      ) : (
-                        addOnLabels(booking).map((label) => (
-                          <Badge key={label} variant="outline">
-                            {label}
-                          </Badge>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                  {booking.couponCode || booking.promotion?.code ? (
-                    <div className="mt-[16px]">
-                      <JobDetailLabel icon={Ticket}>Coupon</JobDetailLabel>
-                      <p className="text-body mt-[4px] tabular" style={{ color: "#32373c" }}>
-                        {booking.promotion?.code || booking.couponCode}
-                      </p>
-                    </div>
-                  ) : null}
                 </div>
 
-                <RugTagIntake
-                  booking={booking}
-                  onTagged={(next) => {
-                    useBookingStore.setState((state) => ({
-                      bookings: state.bookings.map((row) =>
-                        row.id === next.id ? { ...row, rug: next.rug } : row
-                      ),
-                    }));
-                  }}
-                />
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-end justify-between gap-3 px-0.5">
+                    <div>
+                      <p className="text-[11px] font-extrabold tracking-[0.08em] text-[#9aa0a6]">
+                        RUGS ON THIS JOB
+                      </p>
+                      <p className="mt-0.5 text-[13px] text-[#6b7280]">
+                        Photos, measurements, tags, and client notes for each rug.
+                      </p>
+                    </div>
+                  </div>
+                  {rugLines.map((rug, index) => (
+                    <AdminJobRugCard
+                      key={rug.id}
+                      booking={booking}
+                      rug={rug}
+                      index={index}
+                      total={rugLines.length}
+                      onUpdated={(next) => {
+                        useBookingStore.setState((state) => ({
+                          bookings: state.bookings.map((row) =>
+                            row.id === next.id
+                              ? {
+                                  ...next,
+                                  dayVehicles: row.dayVehicles ?? next.dayVehicles,
+                                  standingVehicle:
+                                    row.standingVehicle ?? next.standingVehicle,
+                                  technician: row.technician ?? next.technician,
+                                  collectionConfirmation:
+                                    next.collectionConfirmation ??
+                                    row.collectionConfirmation,
+                                  deliveryConfirmation:
+                                    next.deliveryConfirmation ??
+                                    row.deliveryConfirmation,
+                                }
+                              : row
+                          ),
+                        }));
+                      }}
+                    />
+                  ))}
+                </div>
 
-                <RugPhotoCard title="Condition photos" photos={booking.rug.photos} />
-                <RugPhotoCard title="Label photos" photos={booking.rug.labelPhotos} />
+                <SignatureEvidenceCard
+                  title="Collection confirmation"
+                  signatureUrl={booking.collectionConfirmation?.signatureUrl}
+                  details={
+                    booking.collectionConfirmation ? (
+                      <>
+                        <p>
+                          Driver:{" "}
+                          {booking.collectionConfirmation.driverName || "Not recorded"}
+                        </p>
+                        <p className="text-meta mt-1" style={{ color: "#6b7280" }}>
+                          Signed: {formatNoteTime(booking.collectionConfirmation.signedAt)}
+                        </p>
+                      </>
+                    ) : (
+                      "No client collection confirmation on file."
+                    )
+                  }
+                />
+                <SignatureEvidenceCard
+                  title="Delivery confirmation"
+                  signatureUrl={booking.deliveryConfirmation?.signatureUrl}
+                  details={
+                    booking.deliveryConfirmation ? (
+                      <>
+                        <p>
+                          Client confirmed clean and satisfactory return:{" "}
+                          {booking.deliveryConfirmation.confirmed ? "Yes" : "No"}
+                        </p>
+                        <p className="mt-1">
+                          Client: {booking.deliveryConfirmation.clientName || "Not recorded"}
+                        </p>
+                        <p className="text-meta mt-1" style={{ color: "#6b7280" }}>
+                          Date: {formatNoteTime(booking.deliveryConfirmation.confirmedAt)}
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap">
+                          Comments: {booking.deliveryConfirmation.comments || "None"}
+                        </p>
+                      </>
+                    ) : (
+                      "No client delivery confirmation on file."
+                    )
+                  }
+                />
 
                 <div className="ds-card">
                   <div className="text-card-title" style={{ color: "#000b49" }}>
@@ -1165,7 +1275,22 @@ export default function AdminBookingDetail() {
                   ) : null}
                 </div>
 
-                {booking.status === "READY" ||
+                {isOfficeCollect(booking) ? (
+                  <div className="ds-card">
+                    <div className="text-card-title" style={{ color: "#000b49" }}>
+                      Office collect
+                    </div>
+                    <p className="text-meta mt-[6px]" style={{ color: "#9aa0a6" }}>
+                      No delivery driver. The client fetches the rug from the branch.
+                    </p>
+                    <p className="text-body mt-[12px]" style={{ color: "#32373c" }}>
+                      {branchLabel(booking)}
+                    </p>
+                    <p className="text-meta mt-[2px]" style={{ color: "#9aa0a6" }}>
+                      {branchForBooking(booking)?.address}
+                    </p>
+                  </div>
+                ) : booking.status === "READY" ||
                 booking.status === "DELIVERED" ||
                 hasDeliverySchedule(booking) ? (
                   <div className="ds-card">

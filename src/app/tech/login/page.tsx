@@ -23,12 +23,13 @@ function TechLoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { locked, remainingLabel, startLock } = useSignInLock();
+  const [appliedEmailQuery, setAppliedEmailQuery] = useState(emailFromQuery);
+  if (emailFromQuery !== appliedEmailQuery) {
+    setAppliedEmailQuery(emailFromQuery);
+    if (emailFromQuery) setEmail(emailFromQuery);
+  }
 
   const destination = resolvePostLoginPath("technician", next);
-
-  useEffect(() => {
-    if (emailFromQuery) setEmail(emailFromQuery);
-  }, [emailFromQuery]);
 
   useEffect(() => {
     if (ready && user?.role === "technician") {

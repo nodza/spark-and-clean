@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 export const CLIENT_STEP_TITLES = [
   "Rug & size",
   "Upload Photos",
-  "Collection Details",
+  "Collection & return",
   "Extras",
   "Review & Confirm",
 ] as const;
@@ -117,7 +117,7 @@ export function BookingWizardShell({
   const showSummary = step === 4;
 
   return (
-    <div className="relative mx-auto w-full max-w-2xl pb-[calc(3.25rem+env(safe-area-inset-bottom,0px))]">
+    <div className="relative mx-auto w-full max-w-2xl pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
       <div className="px-4 pt-[18px] sm:px-5">
         <div
           className="mb-2.5 flex w-full gap-1.5"

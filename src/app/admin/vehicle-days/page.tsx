@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays } from "lucide-react";
 import { toast } from "sonner";
@@ -41,14 +41,18 @@ function isAbortError(err: unknown) {
   );
 }
 
+/** Latest day sheet date, so an in-flight save can ignore a response after the date changes. */
+let activeVehicleDay = "";
+
 export default function AdminVehicleDaysPage() {
   const { user, ready } = useAuth();
   const isFullAdmin = user?.role === "admin" && user.adminTier === "full";
   const { bookings, fetchBookings } = useBookingStore();
 
   const [date, setDate] = useState(() => localCalendarDate());
-  const dateRef = useRef(date);
-  dateRef.current = date;
+  useEffect(() => {
+    activeVehicleDay = date;
+  }, [date]);
 
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [vehicles, setVehicles] = useState<VehicleOption[]>([]);
@@ -77,7 +81,7 @@ export default function AdminVehicleDaysPage() {
     });
   };
 
-  const stillOnDay = (day: string) => dateRef.current === day;
+  const stillOnDay = (day: string) => activeVehicleDay === day;
 
   useEffect(() => {
     if (!ready || !isFullAdmin) return;
@@ -157,7 +161,7 @@ export default function AdminVehicleDaysPage() {
   }, []);
 
   const loadSheet = useCallback(async (day: string, signal?: AbortSignal) => {
-    const isCurrent = () => dateRef.current === day;
+    const isCurrent = () => activeVehicleDay === day;
     if (!isValidCalendarDate(day)) {
       if (isCurrent()) setEntries([]);
       return [] as ClientVehicleDayUse[];
@@ -210,8 +214,11 @@ export default function AdminVehicleDaysPage() {
   useEffect(() => {
     if (!ready || !isFullAdmin) return;
     const ac = new AbortController();
-    void loadSheet(date, ac.signal);
+    const timer = window.setTimeout(() => {
+      void loadSheet(date, ac.signal);
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       ac.abort();
     };
   }, [ready, isFullAdmin, date, loadSheet]);

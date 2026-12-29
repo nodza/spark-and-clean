@@ -44,6 +44,20 @@ export interface BookingPromotion {
   loyaltyPunchedAt?: string;
 }
 
+export interface CollectionConfirmation {
+  driverName: string;
+  signedAt: string;
+  signatureUrl: string;
+}
+
+export interface DeliveryConfirmation {
+  confirmed: boolean;
+  clientName: string;
+  confirmedAt: string;
+  comments: string;
+  signatureUrl: string;
+}
+
 /** Ops-only — never sent on customer/public booking payloads */
 export interface InternalNote {
   id: string;
@@ -61,11 +75,49 @@ export interface Customer {
 
 export interface RugDetails {
   type: string; // Persian, Kilim, etc.
+  color?: string;
+  specialNotes?: string;
   widthM: number | null;
   lengthM: number | null;
   areaSqM: number;
   photos?: string[]; // private S3 keys, or a short-lived view URL in API responses
   labelPhotos?: string[]; // back-of-label / tag photos
+  /** Driver photos taken at collection. Separate from client booking photos. */
+  collectionPhotos?: string[];
+  collectionDamaged?: boolean;
+  tagCode?: string;
+  assetId?: string;
+}
+
+/** Add-ons priced on one rug. The booking coupon is not stored here. */
+export interface RugAddOns {
+  odourRemoval: boolean;
+  stainProtection: boolean;
+}
+
+/**
+ * One physical rug on a booking.
+ * `estimatedPrice*` is this rug's quote before the booking coupon.
+ * Payments still use the booking total.
+ */
+export interface BookingRug {
+  /** Stable line id. Legacy rows that only stored `rug` use `rug-1`. */
+  id: string;
+  type: string;
+  color?: string;
+  specialNotes?: string;
+  widthM: number | null;
+  lengthM: number | null;
+  areaSqM: number;
+  photos?: string[];
+  labelPhotos?: string[];
+  collectionPhotos?: string[];
+  collectionDamaged?: boolean;
+  addOns: RugAddOns;
+  estimatedPriceMin: number;
+  estimatedPriceMax: number;
+  /** Set when this rug is measured. Absent until then. */
+  measuredQuote?: MeasuredQuote;
   tagCode?: string;
   assetId?: string;
 }
@@ -88,7 +140,30 @@ export interface Booking {
   coordinates?: Coordinates;
   /** Calendar day `yyyy-MM-dd` (legacy rows may still store ISO timestamps). */
   collectionDate: string;
-  collectionSlot: "MORNING" | "AFTERNOON";
+  /**
+   * Driver collection window. Omitted for an office drop-off.
+   * Older rows always have this.
+   */
+  collectionSlot?: "MORNING" | "AFTERNOON";
+  /**
+   * How the rug reaches the branch. Omitted on older rows, which means collection.
+   */
+  handoverIn?: "collection" | "dropoff";
+  /**
+   * How the rug goes home. Omitted on older rows, which means delivery.
+   */
+  handoverOut?: "delivery" | "collect";
+  /** Gauteng (Kya Sand) or Cape Town (Maitland) when either leg is at the branch. */
+  branchKey?: "gauteng" | "cape-town";
+  /**
+   * One-way kilometres saved on older bookings that used a per-kilometre fee.
+   * New bookings do not set this.
+   */
+  collectionDistanceKm?: number;
+  /** Driver trips on the booking. 0, 1, or 2. Absent on older bookings. */
+  collectionTrips?: number;
+  /** Collection fee in whole rands. Absent on older bookings, which stay at the saved price. */
+  collectionFeeRand?: number;
   /**
    * Return window once the rug is READY. Optional until ops schedules delivery.
    * Calendar day `yyyy-MM-dd`.
@@ -100,7 +175,16 @@ export interface Booking {
    * is used.
    */
   deliveryDriverId?: string;
+  /**
+   * First rug. Kept in sync with `rugs[0]` so existing screens, tags, and
+   * measurement writes keep working. Read the list via `bookingRugs()`.
+   */
   rug: RugDetails;
+  /**
+   * Every rug on this job. API responses always include it.
+   * Older documents only have `rug`; those load as a one-item list.
+   */
+  rugs?: BookingRug[];
   addOns: {
     odourRemoval: boolean;
     stainProtection: boolean;
@@ -112,11 +196,17 @@ export interface Booking {
    * The original quote stays on estimatedPriceMin / estimatedPriceMax.
    */
   measuredQuote?: MeasuredQuote;
+  /** Admin-only evidence view. Private S3 keys are never sent to API clients. */
+  collectionConfirmation?: CollectionConfirmation;
+  deliveryConfirmation?: DeliveryConfirmation;
   /**
-   * Succeeded payments are higher than the amount due after a measurement.
-   * Ops still need to refund the difference.
+   * Cash still held is higher than the amount due after a measurement.
+   * Ops still need to refund the difference. A refund of the invoice itself
+   * does not set this.
    */
   refundRequired?: boolean;
+  /** Cents still held above the amount due. */
+  refundDueCents?: number;
   /** Kept for older screens. The charged discount is booking.promotion. */
   couponCode?: string;
   /** Ledger snapshot — optional until first succeeded transfer is recorded */

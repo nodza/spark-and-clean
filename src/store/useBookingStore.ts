@@ -10,6 +10,18 @@ import { mergeJobVehiclesFromDetail } from "@/lib/vehicle";
 export type FieldSizeUpdate = {
   widthM: number;
   lengthM: number;
+  rugId?: string;
+};
+
+export type PickupDetailsUpdate = {
+  rugColor: string;
+  specialNotes: string;
+  rugId?: string;
+};
+
+export type CollectionPhotosUpdate = {
+  collectionPhotos: string[];
+  rugId?: string;
 };
 
 interface BookingState {
@@ -26,10 +38,28 @@ interface BookingState {
     status: BookingStatus,
     size?: FieldSizeUpdate | null
   ) => Promise<string | null>;
+  completeStop: (
+    id: string,
+    input: {
+      status: "COLLECTED" | "DELIVERED";
+      signature: string;
+      confirmed?: boolean;
+      clientName?: string;
+      comments?: string;
+    }
+  ) => Promise<string | null>;
   /** Correct metres on a scheduled job. null = success. */
   saveMeasuredSize: (
     id: string,
     size: FieldSizeUpdate
+  ) => Promise<string | null>;
+  savePickupDetails: (
+    id: string,
+    details: PickupDetailsUpdate
+  ) => Promise<string | null>;
+  saveCollectionPhotos: (
+    id: string,
+    details: CollectionPhotosUpdate
   ) => Promise<string | null>;
   updatePaymentStatus: (
     id: string,
@@ -201,20 +231,70 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     }
   },
 
+  completeStop: async (id, input) => {
+    try {
+      const updated = await bookingService.completeStop(id, input);
+      set((state) => {
+        const idx = state.bookings.findIndex((booking) => booking.id === id);
+        if (idx === -1) {
+          return { bookings: [updated, ...state.bookings], error: null };
+        }
+        const current = state.bookings[idx];
+        const next = [...state.bookings];
+        next[idx] = {
+          ...current,
+          ...updated,
+          technician: updated.technician ?? current.technician,
+          dayVehicles: updated.dayVehicles ?? current.dayVehicles,
+          standingVehicle:
+            updated.standingVehicle !== undefined
+              ? updated.standingVehicle
+              : current.standingVehicle,
+        };
+        return { bookings: next, error: null };
+      });
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not save the client confirmation.";
+      set({ error: message });
+      return message;
+    }
+  },
+
   saveMeasuredSize: async (id, size) => {
     const prev = get().bookings;
     set({
       error: null,
       bookings: prev.map((b) => {
         if (b.id !== id) return b;
+        const areaSqM = rugAreaSqM(size.widthM, size.lengthM);
+        const lines = b.rugs ?? [];
+        const targetId =
+          size.rugId || (lines.length === 1 ? lines[0]?.id : undefined);
+        const updatesFirst =
+          lines.length === 0 || (targetId != null && lines[0]?.id === targetId);
         return {
           ...b,
-          rug: {
-            ...b.rug,
-            widthM: size.widthM,
-            lengthM: size.lengthM,
-            areaSqM: rugAreaSqM(size.widthM, size.lengthM),
-          },
+          ...(updatesFirst
+            ? {
+                rug: {
+                  ...b.rug,
+                  widthM: size.widthM,
+                  lengthM: size.lengthM,
+                  areaSqM,
+                },
+              }
+            : {}),
+          ...(targetId
+            ? {
+                rugs: lines.map((line) =>
+                  line.id === targetId
+                    ? { ...line, widthM: size.widthM, lengthM: size.lengthM, areaSqM }
+                    : line
+                ),
+              }
+            : {}),
         };
       }),
     });
@@ -243,6 +323,105 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not save the measured size.";
+      set({ error: message, bookings: prev });
+      return message;
+    }
+  },
+
+  saveCollectionPhotos: async (id, details) => {
+    const prev = get().bookings;
+    try {
+      const updated = await bookingService.saveCollectionPhotos(id, details);
+      set((state) => ({
+        error: null,
+        bookings: state.bookings.map((booking) =>
+          booking.id === id
+            ? {
+                ...booking,
+                ...updated,
+                technician: updated.technician ?? booking.technician,
+                dayVehicles: updated.dayVehicles ?? booking.dayVehicles,
+                standingVehicle:
+                  updated.standingVehicle !== undefined
+                    ? updated.standingVehicle
+                    : booking.standingVehicle,
+              }
+            : booking
+        ),
+      }));
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not save collection photos.";
+      set({ error: message, bookings: prev });
+      return message;
+    }
+  },
+
+  savePickupDetails: async (id, details) => {
+    const prev = get().bookings;
+    set({
+      error: null,
+      bookings: prev.map((booking) => {
+        if (booking.id !== id) return booking;
+        const lines = booking.rugs ?? [];
+        const targetId =
+          details.rugId?.trim() ||
+          (lines.length === 1 ? lines[0]?.id : undefined) ||
+          undefined;
+        const rugs =
+          lines.length > 0
+            ? lines.map((line, index) => {
+                const isTarget = targetId
+                  ? line.id === targetId
+                  : index === 0;
+                if (!isTarget) return line;
+                return {
+                  ...line,
+                  color: details.rugColor,
+                  specialNotes: details.specialNotes,
+                };
+              })
+            : booking.rugs;
+        const mirrorFirst =
+          !targetId ||
+          targetId === lines[0]?.id ||
+          lines.length === 0;
+        return {
+          ...booking,
+          ...(rugs ? { rugs } : {}),
+          rug: mirrorFirst
+            ? {
+                ...booking.rug,
+                color: details.rugColor,
+                specialNotes: details.specialNotes,
+              }
+            : booking.rug,
+        };
+      }),
+    });
+    try {
+      const updated = await bookingService.savePickupDetails(id, details);
+      set((state) => ({
+        bookings: state.bookings.map((booking) =>
+          booking.id === id
+            ? {
+                ...booking,
+                ...updated,
+                technician: updated.technician ?? booking.technician,
+                dayVehicles: updated.dayVehicles ?? booking.dayVehicles,
+                standingVehicle:
+                  updated.standingVehicle !== undefined
+                    ? updated.standingVehicle
+                    : booking.standingVehicle,
+              }
+            : booking
+        ),
+      }));
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not save rug details.";
       set({ error: message, bookings: prev });
       return message;
     }

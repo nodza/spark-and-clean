@@ -193,11 +193,12 @@ function SidebarBody({
 export function ClientPortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/portal";
   const [navOpen, setNavOpen] = React.useState(false);
+  const [navPath, setNavPath] = React.useState(pathname);
+  if (navPath !== pathname) {
+    setNavPath(pathname);
+    setNavOpen(false);
+  }
   const closeNav = React.useCallback(() => setNavOpen(false), []);
-
-  React.useEffect(() => {
-    closeNav();
-  }, [pathname, closeNav]);
 
   React.useEffect(() => {
     if (!navOpen) return;

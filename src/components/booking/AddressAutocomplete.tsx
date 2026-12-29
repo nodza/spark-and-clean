@@ -53,7 +53,9 @@ export function AddressAutocomplete({
   const abortRef = useRef<AbortController | null>(null);
   const skipSearchRef = useRef(false);
   const onConfiguredChangeRef = useRef(onConfiguredChange);
-  onConfiguredChangeRef.current = onConfiguredChange;
+  useEffect(() => {
+    onConfiguredChangeRef.current = onConfiguredChange;
+  }, [onConfiguredChange]);
 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -64,8 +66,12 @@ export function AddressAutocomplete({
   const sessionTokenRef = useRef(
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
-      : `session-${Date.now()}`
+      : ""
   );
+  useEffect(() => {
+    if (sessionTokenRef.current) return;
+    sessionTokenRef.current = `session-${Date.now()}`;
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,17 +87,13 @@ export function AddressAutocomplete({
   useEffect(() => {
     if (skipSearchRef.current) {
       skipSearchRef.current = false;
-      setLoading(false);
-      return;
+      const timer = window.setTimeout(() => setLoading(false), 0);
+      return () => window.clearTimeout(timer);
     }
 
     const query = value.trim();
     if (query.length < 3 || configured === false || disabled) {
       abortRef.current?.abort();
-      setSuggestions([]);
-      setLoading(false);
-      setActiveIndex(-1);
-      setLookupError(null);
       const field = containerRef.current?.querySelector("input");
       const showUnavailable =
         configured === false &&
@@ -99,28 +101,36 @@ export function AddressAutocomplete({
         !disabled &&
         field != null &&
         document.activeElement === field;
-      setOpen(showUnavailable);
-      return;
+      const timer = window.setTimeout(() => {
+        setSuggestions([]);
+        setLoading(false);
+        setActiveIndex(-1);
+        setLookupError(null);
+        setOpen(showUnavailable);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     const field = containerRef.current?.querySelector("input");
     const focused = field != null && document.activeElement === field;
     if (!focused) {
       abortRef.current?.abort();
-      setSuggestions([]);
-      setLoading(false);
-      setActiveIndex(-1);
-      setOpen(false);
-      return;
+      const timer = window.setTimeout(() => {
+        setSuggestions([]);
+        setLoading(false);
+        setActiveIndex(-1);
+        setOpen(false);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     const controller = new AbortController();
     abortRef.current?.abort();
     abortRef.current = controller;
-    setLoading(true);
-    setLookupError(null);
 
     const handle = window.setTimeout(async () => {
+      setLoading(true);
+      setLookupError(null);
       try {
         const results = await searchAddressSuggestions(query, {
           signal: controller.signal,

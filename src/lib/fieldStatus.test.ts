@@ -93,6 +93,18 @@ describe("van status transitions", () => {
     }
   });
 
+  it("uses allRugsTagged when provided instead of a single tagCode", () => {
+    expect(vanUpdate({ tagCode: "", allRugsTagged: true })).toEqual({
+      ok: true,
+      set: { status: "COLLECTED" },
+    });
+    expect(vanUpdate({ tagCode: "SC-RUG-1", allRugsTagged: false })).toEqual({
+      ok: false,
+      status: 409,
+      error: "Attach a rug tag before marking this job collected.",
+    });
+  });
+
   it("lets a READY job be marked delivered", () => {
     const result = vanUpdate({
       from: "READY",

@@ -44,7 +44,7 @@ export default function TechMapPage() {
   const [markerIcon, setMarkerIcon] = useState<Icon | null>(null);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = window.setTimeout(() => setMounted(true), 0);
     void import("leaflet").then((L) => {
       setMarkerIcon(
         L.icon({
@@ -59,6 +59,7 @@ export default function TechMapPage() {
         })
       );
     });
+    return () => window.clearTimeout(timer);
   }, []);
 
   const driverId = user?.driverProfileId;

@@ -1,3 +1,4 @@
+import { bookingRugs } from "@/lib/bookingRugs";
 import type { Booking } from "@/types/booking";
 import { normalizeUserRole, type AdminTier } from "@/types/user";
 
@@ -13,6 +14,8 @@ export function toClientBooking(doc: Record<string, unknown>): Booking {
     notes: _notes,
     fieldMessages: _fieldMessages,
     fieldThreadReadAt: _fieldThreadReadAt,
+    collectionConfirmation: _collectionConfirmation,
+    deliveryConfirmation: _deliveryConfirmation,
     ...rest
   } = doc;
   const booking = rest as unknown as Booking;
@@ -61,6 +64,7 @@ export function toClientBooking(doc: Record<string, unknown>): Booking {
   ) {
     delete booking.deliverySlot;
   }
+  booking.rugs = bookingRugs(booking);
   return booking;
 }
 

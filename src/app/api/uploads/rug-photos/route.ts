@@ -9,7 +9,7 @@ import {
   deleteRugPhoto,
 } from "@/lib/s3RugPhotos";
 
-const UPLOAD_LIMIT = 30;
+const UPLOAD_LIMIT = 60;
 const UPLOAD_WINDOW_MS = 15 * 60 * 1000;
 
 function clientIp(request: Request) {
@@ -110,7 +110,14 @@ export async function DELETE(request: Request) {
   try {
     await connectDB();
     const saved = await Booking.findOne({
-      $or: [{ "rug.photos": key }, { "rug.labelPhotos": key }],
+      $or: [
+        { "rug.photos": key },
+        { "rug.labelPhotos": key },
+        { "rug.collectionPhotos": key },
+        { "rugs.photos": key },
+        { "rugs.labelPhotos": key },
+        { "rugs.collectionPhotos": key },
+      ],
     })
       .select({ _id: 1 })
       .lean();

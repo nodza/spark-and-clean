@@ -5,6 +5,8 @@ import { Driver } from "@/models/Driver";
 import { User } from "@/models/User";
 import { getSession } from "@/lib/session";
 import { toClientBooking } from "@/lib/serialize";
+import { bookingSignaturesForSession } from "@/lib/bookingSignatureAccess";
+import { isBookingSignatureKey } from "@/lib/bookingSignatures";
 import { statusAfterDriverAssign } from "@/lib/bookingAssignment";
 import {
   isBookingStatus,
@@ -18,13 +20,29 @@ import {
 import { isClientRole, isFullAccount } from "@/types/user";
 import { PASSWORD_CHANGE_REQUIRED_MESSAGE } from "@/lib/accessControl";
 import type { BookingStatus } from "@/types/booking";
-import { hasRugTagCode, technicianFieldUpdate } from "@/lib/fieldStatus";
+import { bookingRugs } from "@/lib/bookingRugs";
+import {
+  everyRugTagged,
+  isVanCollectStatus,
+  technicianFieldUpdate,
+} from "@/lib/fieldStatus";
+import {
+  MAX_RUG_COLOR_LEN,
+  MAX_RUG_SPECIAL_NOTES_LEN,
+} from "@/lib/bookingFieldLimits";
+import { COLLECTION_PHOTO_MAX } from "@/lib/collectionPhotos";
+import { parseRugPhotoKeys } from "@/lib/rugPhotos";
 import { commitMeasuredSize } from "@/lib/measuredPrice";
 import { clientOwnsBooking } from "@/lib/payments/checkoutAccess";
+import { healInvoiceSettlement } from "@/lib/payments/ledger";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
-import { deliveryClientId, punchOnce } from "@/lib/promotion/loyalty";
+import {
+  awardDeliveredBooking,
+  DeliveryRewardError,
+} from "@/lib/bookingDeliveryRewards";
 import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
-import { creditReferrerOnce } from "@/lib/referral";
+import { isOfficeCollect } from "@/lib/handover";
+import { notifyDriverAssigned } from "@/lib/email/staffNotifications";
 import {
   effectiveDeliveryDriverId,
   hasDeliverySchedule,
@@ -121,6 +139,12 @@ export async function GET(_request: Request, { params }: Params) {
     const session = await getSession();
 
     await connectDB();
+    try {
+      await healInvoiceSettlement(id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "invoice heal failed";
+      console.error("[api/bookings GET] invoice heal", message);
+    }
     const doc = await Booking.findOne({ id }).lean();
     if (!doc) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -158,20 +182,25 @@ export async function GET(_request: Request, { params }: Params) {
       await withJobVehicles(booking, session),
       session
     );
-    const technician = await customerTechnician(withVehicles.assignedDriverId);
+    const withSignatures = await bookingSignaturesForSession(
+      withVehicles,
+      doc,
+      session
+    );
+    const technician = await customerTechnician(withSignatures.assignedDriverId);
     const sharedTechnician =
       technician?.phone &&
       !canShareTechnicianPhone(session, {
-        status: withVehicles.status,
-        userId: withVehicles.userId,
-        customer: withVehicles.customer,
+        status: withSignatures.status,
+        userId: withSignatures.userId,
+        customer: withSignatures.customer,
       })
         ? { name: technician.name }
         : technician;
     return NextResponse.json(
       sharedTechnician
-        ? { ...withVehicles, technician: sharedTechnician }
-        : withVehicles
+        ? { ...withSignatures, technician: sharedTechnician }
+        : withSignatures
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to fetch booking";
@@ -212,8 +241,18 @@ export async function PATCH(request: Request, { params }: Params) {
       Object.prototype.hasOwnProperty.call(body, "deliveryDate") ||
       Object.prototype.hasOwnProperty.call(body, "deliverySlot") ||
       Object.prototype.hasOwnProperty.call(body, "deliveryDriverId");
+    const wantsPickupDetails =
+      Object.prototype.hasOwnProperty.call(body, "rugColor") ||
+      Object.prototype.hasOwnProperty.call(body, "specialNotes") ||
+      Object.prototype.hasOwnProperty.call(body, "collectionPhotos");
 
-    if (!wantsStatus && !wantsPayment && !wantsAssign && !wantsDelivery) {
+    if (
+      !wantsStatus &&
+      !wantsPayment &&
+      !wantsAssign &&
+      !wantsDelivery &&
+      !wantsPickupDetails
+    ) {
       return NextResponse.json({ error: "No updates provided" }, { status: 400 });
     }
 
@@ -228,6 +267,8 @@ export async function PATCH(request: Request, { params }: Params) {
       if (!session.driverProfileId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+    } else if (wantsPickupDetails) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     } else if (session.role === "admin") {
       requireFullAdminSession(session);
     } else {
@@ -258,6 +299,12 @@ export async function PATCH(request: Request, { params }: Params) {
       if (!technicianOwnsJob(existingClient, session.driverProfileId)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+      if (wantsPickupDetails && !isVanCollectStatus(existingClient.status)) {
+        return NextResponse.json(
+          { error: "Rug details can only be updated before collection." },
+          { status: 409 }
+        );
+      }
     }
 
     let deliveryPatch: ReturnType<typeof sanitizeDeliverySchedulePatch> | null =
@@ -276,26 +323,189 @@ export async function PATCH(request: Request, { params }: Params) {
           { status: 409 }
         );
       }
+      if (isOfficeCollect(existingClient)) {
+        return NextResponse.json(
+          { error: "This rug is collected from the branch. It does not need a delivery driver." },
+          { status: 409 }
+        );
+      }
     }
 
     const existingRug = existing.rug as
       | { widthM?: unknown; lengthM?: unknown; tagCode?: unknown }
       | null
       | undefined;
+    const rugLines = bookingRugs(existing as Parameters<typeof bookingRugs>[0]);
+    const rugsTagged = everyRugTagged(rugLines);
+    const collectionConfirmation = existing.collectionConfirmation as
+      | { signatureKey?: unknown; driverName?: unknown; confirmedAt?: unknown }
+      | null
+      | undefined;
+    const deliveryConfirmation = existing.deliveryConfirmation as
+      | {
+          confirmed?: unknown;
+          clientName?: unknown;
+          signatureKey?: unknown;
+          confirmedAt?: unknown;
+        }
+      | null
+      | undefined;
+    const collectionDriverName =
+      typeof collectionConfirmation?.driverName === "string"
+        ? collectionConfirmation.driverName.trim()
+        : "";
+    const collectionConfirmedAt =
+      typeof collectionConfirmation?.confirmedAt === "string"
+        ? collectionConfirmation.confirmedAt
+        : "";
+    const deliveryClientName =
+      typeof deliveryConfirmation?.clientName === "string"
+        ? deliveryConfirmation.clientName.trim()
+        : "";
+    const deliveryConfirmedAt =
+      typeof deliveryConfirmation?.confirmedAt === "string"
+        ? deliveryConfirmation.confirmedAt
+        : "";
+    if (
+      wantsStatus &&
+      body.status === "COLLECTED" &&
+      (!isBookingSignatureKey(collectionConfirmation?.signatureKey) ||
+        !collectionDriverName ||
+        !collectionConfirmedAt ||
+        Number.isNaN(Date.parse(collectionConfirmedAt)))
+    ) {
+      return NextResponse.json(
+        { error: "Record the client's collection signature before completing collection." },
+        { status: 409 }
+      );
+    }
+    if (
+      wantsStatus &&
+      body.status === "DELIVERED" &&
+      (deliveryConfirmation?.confirmed !== true ||
+        !isBookingSignatureKey(deliveryConfirmation.signatureKey) ||
+        !deliveryClientName ||
+        !deliveryConfirmedAt ||
+        Number.isNaN(Date.parse(deliveryConfirmedAt)))
+    ) {
+      return NextResponse.json(
+        { error: "Record the client's delivery confirmation before completing delivery." },
+        { status: 409 }
+      );
+    }
     if (
       session.role === "technician" &&
       wantsStatus &&
       body.status === "COLLECTED" &&
-      !hasRugTagCode(existingRug?.tagCode)
+      !rugsTagged
     ) {
       return NextResponse.json(
-        { error: "Attach a rug tag before marking this job collected." },
+        {
+          error:
+            rugLines.length > 1
+              ? "Tag every rug before marking this job collected."
+              : "Attach a rug tag before marking this job collected.",
+        },
         { status: 409 }
       );
     }
-
     const $set: Record<string, unknown> = {};
     const $unset: Record<string, ""> = {};
+
+    let pickupArrayFilters: Record<string, unknown>[] | undefined;
+    if (wantsPickupDetails) {
+      const requestedRugId =
+        typeof body.rugId === "string" ? body.rugId.trim() : "";
+      const pickupRugId =
+        requestedRugId || (rugLines.length === 1 ? rugLines[0].id : "");
+      if (!pickupRugId) {
+        return NextResponse.json(
+          { error: "Choose which rug to update." },
+          { status: 400 }
+        );
+      }
+      const pickupIndex = rugLines.findIndex((line) => line.id === pickupRugId);
+      if (pickupIndex < 0) {
+        return NextResponse.json(
+          { error: "That rug is not on this booking." },
+          { status: 400 }
+        );
+      }
+      const storedList =
+        Array.isArray((existing as { rugs?: unknown }).rugs) &&
+        ((existing as { rugs?: unknown[] }).rugs?.length ?? 0) > 0;
+
+      let nextColor: string | undefined;
+      let nextNotes: string | undefined;
+      let nextCollectionPhotos: string[] | undefined;
+      if (Object.prototype.hasOwnProperty.call(body, "rugColor")) {
+        if (
+          typeof body.rugColor !== "string" ||
+          body.rugColor.length > MAX_RUG_COLOR_LEN
+        ) {
+          return NextResponse.json({ error: "Invalid rug color" }, { status: 400 });
+        }
+        nextColor = body.rugColor.trim();
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "specialNotes")) {
+        if (
+          typeof body.specialNotes !== "string" ||
+          body.specialNotes.length > MAX_RUG_SPECIAL_NOTES_LEN
+        ) {
+          return NextResponse.json(
+            { error: "Special notes must be 1000 characters or fewer." },
+            { status: 400 }
+          );
+        }
+        nextNotes = body.specialNotes.trim();
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "collectionPhotos")) {
+        const parsed = parseRugPhotoKeys(body.collectionPhotos);
+        if (parsed == null) {
+          return NextResponse.json(
+            { error: "Collection photos must be images uploaded for this booking." },
+            { status: 400 }
+          );
+        }
+        if (parsed.length > COLLECTION_PHOTO_MAX) {
+          return NextResponse.json(
+            { error: `Keep collection photos to ${COLLECTION_PHOTO_MAX} per rug.` },
+            { status: 400 }
+          );
+        }
+        nextCollectionPhotos = [...new Set(parsed)];
+      }
+
+      if (storedList) {
+        if (nextColor !== undefined) $set["rugs.$[rugLine].color"] = nextColor;
+        if (nextNotes !== undefined) {
+          $set["rugs.$[rugLine].specialNotes"] = nextNotes;
+        }
+        if (nextCollectionPhotos !== undefined) {
+          $set["rugs.$[rugLine].collectionPhotos"] = nextCollectionPhotos;
+        }
+        pickupArrayFilters = [{ "rugLine.id": pickupRugId }];
+      } else {
+        $set.rugs = rugLines.map((line, index) => {
+          if (index !== pickupIndex) return line;
+          return {
+            ...line,
+            ...(nextColor !== undefined ? { color: nextColor } : {}),
+            ...(nextNotes !== undefined ? { specialNotes: nextNotes } : {}),
+            ...(nextCollectionPhotos !== undefined
+              ? { collectionPhotos: nextCollectionPhotos }
+              : {}),
+          };
+        });
+      }
+      if (pickupIndex === 0) {
+        if (nextColor !== undefined) $set["rug.color"] = nextColor;
+        if (nextNotes !== undefined) $set["rug.specialNotes"] = nextNotes;
+        if (nextCollectionPhotos !== undefined) {
+          $set["rug.collectionPhotos"] = nextCollectionPhotos;
+        }
+      }
+    }
 
     if (session.role === "technician") {
       const widthProvided = Object.prototype.hasOwnProperty.call(body, "widthM");
@@ -303,7 +513,7 @@ export async function PATCH(request: Request, { params }: Params) {
         body,
         "lengthM"
       );
-      const decision = technicianFieldUpdate({
+      const decision = wantsStatus ? technicianFieldUpdate({
         driverProfileId: session.driverProfileId,
         // Delivery drivers own READY → DELIVERED; collectors own pickups.
         assignedDriverId:
@@ -319,15 +529,12 @@ export async function PATCH(request: Request, { params }: Params) {
         lengthProvided,
         widthM: widthProvided ? body.widthM : undefined,
         lengthM: lengthProvided ? body.lengthM : undefined,
-        tagCode: existingRug?.tagCode,
-      });
-      if (!decision.ok) {
-        return NextResponse.json(
-          { error: decision.error },
-          { status: decision.status }
-        );
+        allRugsTagged: rugsTagged,
+      }) : null;
+      if (decision && !decision.ok) {
+        return NextResponse.json({ error: decision.error }, { status: decision.status });
       }
-      Object.assign($set, decision.set);
+      if (decision?.ok) Object.assign($set, decision.set);
     } else if (wantsStatus) {
       $set.status = body.status as BookingStatus;
     }
@@ -449,6 +656,7 @@ export async function PATCH(request: Request, { params }: Params) {
       doc = (await Booking.findOneAndUpdate({ id }, update, {
         new: true,
         runValidators: true,
+        ...(pickupArrayFilters ? { arrayFilters: pickupArrayFilters } : {}),
       }).lean()) as Record<string, unknown> | null;
     }
 
@@ -459,34 +667,18 @@ export async function PATCH(request: Request, { params }: Params) {
     let clientUserId: string | null = null;
     let loyaltyUserId: string | null = null;
     if ($set.status === "DELIVERED") {
-      const customer = existing.customer as { email?: unknown } | null | undefined;
-      const ownerId = await deliveryClientId({
+      const rewards = await awardDeliveredBooking({
         id: String(existing.id),
         userId: existing.userId,
-        email: customer?.email,
+        customer: existing.customer as { email?: unknown } | null | undefined,
+        status: String(existing.status),
+        signatureKey:
+          typeof deliveryConfirmation?.signatureKey === "string"
+            ? deliveryConfirmation.signatureKey
+            : null,
       });
-      clientUserId = ownerId;
-      const delivered = {
-        id: String(existing.id),
-        userId: ownerId ?? existing.userId,
-      };
-      try {
-        const punched = await punchOnce(delivered);
-        if (punched && ownerId) loyaltyUserId = ownerId;
-      } catch (err) {
-        await Booking.updateOne(
-          { id: String(existing.id), status: "DELIVERED" },
-          { $set: { status: existing.status } }
-        );
-        throw err;
-      }
-      // The friend's punch already stands. A referral failure must not
-      // un-deliver the job or take that punch back.
-      try {
-        await creditReferrerOnce(delivered);
-      } catch (err) {
-        console.error("[api/bookings] referral credit", err);
-      }
+      clientUserId = rewards.clientUserId;
+      loyaltyUserId = rewards.loyaltyUserId;
     }
 
     const client = toClientBooking(doc as Record<string, unknown>);
@@ -501,10 +693,43 @@ export async function PATCH(request: Request, { params }: Params) {
     } catch (err) {
       console.error("[api/bookings] customer email", err);
     }
-    return NextResponse.json(await withJobVehicles(client, session));
+
+    if (wantsAssign) {
+      const previousDriverId =
+        typeof existing.assignedDriverId === "string"
+          ? existing.assignedDriverId.trim()
+          : "";
+      const nextDriverId =
+        typeof $set.assignedDriverId === "string"
+          ? $set.assignedDriverId.trim()
+          : "";
+      if (nextDriverId && nextDriverId !== previousDriverId) {
+        try {
+          await notifyDriverAssigned({
+            booking: client,
+            previousDriverId,
+            nextDriverId,
+            previousUpdatedAt: existing.updatedAt,
+          });
+        } catch (err) {
+          console.error("[api/bookings] driver email", err);
+        }
+      }
+    }
+
+    const withVehicles = await rugPhotosForSession(
+      await withJobVehicles(client, session),
+      session
+    );
+    return NextResponse.json(
+      await bookingSignaturesForSession(withVehicles, doc, session)
+    );
   } catch (err) {
     if (isHttpError(err)) {
       return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    if (err instanceof DeliveryRewardError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
     }
     const message = err instanceof Error ? err.message : "Failed to update booking";
     return NextResponse.json({ error: message }, { status: 500 });

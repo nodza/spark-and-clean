@@ -12,6 +12,7 @@ import {
 import type { OpsAlert } from "@/types/opsAlert";
 import { formatBookingCollection } from "@/lib/localCalendarDate";
 import { isUnassignedDriver } from "@/lib/bookingAttention";
+import { rugNamesLabel } from "@/lib/bookingRugs";
 import { formatAssignedDriverLine } from "@/lib/vehicle";
 import type { Driver } from "@/types/booking";
 
@@ -151,9 +152,10 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-    void loadMetrics();
-    void loadAlerts();
-    void fetch("/api/drivers", { credentials: "include" })
+    const timer = window.setTimeout(() => {
+      void loadMetrics();
+      void loadAlerts();
+      void fetch("/api/drivers", { credentials: "include" })
       .then(async (r) => {
         if (r.status === 401 || r.status === 403) {
           setDrivers([]);
@@ -178,6 +180,8 @@ export default function AdminDashboard() {
         setDrivers([]);
         setDriversStatus("unavailable");
       });
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadAlerts, loadMetrics]);
 
   useEffect(() => {
@@ -350,8 +354,12 @@ export default function AdminDashboard() {
                           <div className="text-body truncate" style={{ color: "#000b49" }}>
                             {job.customer.name}
                           </div>
-                          <div className="text-meta mt-[3px] truncate" style={{ color: "#9aa0a6" }}>
-                            {job.suburb} · {job.rug.type}
+                          <div
+                            className="text-meta mt-[3px] truncate"
+                            style={{ color: "#9aa0a6" }}
+                            title={`${job.suburb} · ${rugNamesLabel(job)}`}
+                          >
+                            {job.suburb} · {rugNamesLabel(job)}
                           </div>
                         </div>
                         <Badge variant={meta.variant} className="flex-none">{meta.tag}</Badge>

@@ -83,10 +83,9 @@ function AdminClientsList() {
     applyListPaginationParams(params, { page, limit });
     const qs = params.toString();
 
-    setLoading(true);
-    setLoadError(null);
-
     void (async () => {
+      setLoading(true);
+      setLoadError(null);
       try {
         const res = await fetch(
           `/api/admin/clients${qs ? `?${qs}` : ""}`,

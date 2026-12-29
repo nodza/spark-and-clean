@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import {
   Dialog,
@@ -22,45 +22,77 @@ export function photoIdentity(url: string): string {
 type StablePhoto = { id: string; src: string };
 
 function useStablePhotos(urls: string[]) {
-  const cache = useRef(new Map<string, string>());
-  const broken = useRef(new Set<string>());
-  const [, bump] = useState(0);
+  const [cache, setCache] = useState<Map<string, string>>(() => new Map());
+  const [broken, setBroken] = useState<Set<string>>(() => new Set());
+  const signature = urls.join("\n");
+  const [appliedSignature, setAppliedSignature] = useState(signature);
+
+  if (signature !== appliedSignature) {
+    setAppliedSignature(signature);
+    const ids = new Set<string>();
+    const nextCache = new Map(cache);
+    let cacheChanged = false;
+    for (const url of urls) {
+      const id = photoIdentity(url);
+      ids.add(id);
+      const cached = nextCache.get(id);
+      if (cached == null) {
+        nextCache.set(id, url);
+        cacheChanged = true;
+      } else if (broken.has(id) && cached !== url) {
+        nextCache.set(id, url);
+        cacheChanged = true;
+      }
+    }
+    for (const id of nextCache.keys()) {
+      if (!ids.has(id)) {
+        nextCache.delete(id);
+        cacheChanged = true;
+      }
+    }
+    if (cacheChanged) setCache(nextCache);
+
+    let brokenChanged = broken.size !== 0 && [...broken].some((id) => !ids.has(id));
+    const nextBroken = new Set<string>();
+    for (const id of broken) {
+      if (!ids.has(id)) continue;
+      if (nextCache.get(id) !== cache.get(id)) {
+        brokenChanged = true;
+        continue;
+      }
+      nextBroken.add(id);
+    }
+    if (brokenChanged || nextBroken.size !== broken.size) setBroken(nextBroken);
+  }
 
   const photos: StablePhoto[] = urls.map((url) => {
     const id = photoIdentity(url);
-    if (!cache.current.has(id)) cache.current.set(id, url);
-    return { id, src: cache.current.get(id) ?? url };
+    return { id, src: cache.get(id) ?? url };
   });
 
-  const seen = new Set(photos.map((photo) => photo.id));
-  for (const id of cache.current.keys()) {
-    if (!seen.has(id)) {
-      cache.current.delete(id);
-      broken.current.delete(id);
-    }
-  }
-
-  useEffect(() => {
-    let changed = false;
-    for (const id of broken.current) {
-      const latest = urls.find((url) => photoIdentity(url) === id);
-      if (latest && latest !== cache.current.get(id)) {
-        cache.current.set(id, latest);
-        broken.current.delete(id);
-        changed = true;
-      }
-    }
-    if (changed) bump((count) => count + 1);
-  }, [urls]);
-
   function noteBroken(id: string) {
-    broken.current.add(id);
     const latest = urls.find((url) => photoIdentity(url) === id);
-    if (latest && latest !== cache.current.get(id)) {
-      cache.current.set(id, latest);
-      broken.current.delete(id);
-      bump((count) => count + 1);
+    if (latest && latest !== cache.get(id)) {
+      setCache((prev) => {
+        if (prev.get(id) === latest) return prev;
+        const next = new Map(prev);
+        next.set(id, latest);
+        return next;
+      });
+      setBroken((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      return;
     }
+    setBroken((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
   }
 
   return { photos, noteBroken };
@@ -70,10 +102,13 @@ export function RugPhotoGallery({
   title,
   photos,
   label,
+  compact = false,
 }: {
   title: string;
   photos?: string[];
   label?: string;
+  /** Smaller thumbs for side-by-side item cards. */
+  compact?: boolean;
 }) {
   const visible = (photos ?? []).filter(isDisplayablePhotoUrl);
   const { photos: stable, noteBroken } = useStablePhotos(visible);
@@ -94,23 +129,44 @@ export function RugPhotoGallery({
       {label ? (
         <div className="mb-1.5 text-[11px] font-bold text-[#6b7280]">{label}</div>
       ) : null}
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <ul
+        className={
+          compact
+            ? "flex flex-wrap gap-1.5 md:gap-2"
+            : "grid grid-cols-2 gap-2 sm:grid-cols-3"
+        }
+      >
         {stable.map((photo, index) => (
-          <li key={photo.id} className="relative">
+          <li
+            key={photo.id}
+            className={
+              compact
+                ? "relative size-[96px] shrink-0 sm:size-[104px] md:size-[112px]"
+                : "relative"
+            }
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={photo.src}
               alt={`${title} ${index + 1}`}
-              className="h-28 w-full rounded-[10px] border border-[#f0f2f6] object-cover sm:h-32"
+              className={
+                compact
+                  ? "size-full rounded-[8px] border border-[#f0f2f6] object-cover"
+                  : "h-28 w-full rounded-[10px] border border-[#f0f2f6] object-cover sm:h-32"
+              }
               onError={() => noteBroken(photo.id)}
             />
             <button
               type="button"
               aria-label={`View ${title} ${index + 1}`}
               onClick={() => setOpenAt(index)}
-              className="absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className={
+                compact
+                  ? "absolute right-0.5 top-0.5 flex size-6 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  : "absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              }
             >
-              <Eye className="size-4" aria-hidden />
+              <Eye className={compact ? "size-3.5" : "size-4"} aria-hidden />
             </button>
           </li>
         ))}

@@ -12,6 +12,7 @@ import { useRequireClientAuth } from "@/hooks/useRequireClientAuth";
 import { useBookingsLiveList } from "@/hooks/useBookingsLiveList";
 import { formatClientDeliveryLine } from "@/lib/deliverySchedule";
 import { formatBookingCollection } from "@/lib/localCalendarDate";
+import { bookingRugs, rugNamesLabel } from "@/lib/bookingRugs";
 import { amountDueCentsForBooking, balanceAmountCents } from "@/lib/payments/deposit";
 import { cn } from "@/lib/utils";
 
@@ -40,9 +41,13 @@ function slotWindow(slot: Booking["collectionSlot"]) {
   return slot === "MORNING" ? "08:00–12:00" : "12:00–16:00";
 }
 
-function rugTitle(booking: Booking) {
-  const type = booking.rug.type?.trim() || "Rug";
-  return `1 rug · ${type}`;
+function rugHeading(booking: Booking): { title: string; names: string } {
+  const lines = bookingRugs(booking);
+  if (lines.length <= 1) return { title: rugNamesLabel(booking), names: "" };
+  return {
+    title: `${lines.length} rugs`,
+    names: lines.map((line) => line.type?.trim() || "Rug").join(", "),
+  };
 }
 
 function statusChip(status: BookingStatus): { label: string; className: string } {
@@ -184,6 +189,7 @@ function LiveBookingCard({ booking }: { booking: Booking }) {
   const pay = paymentChip(booking.paymentStatus);
   const needsBalance = booking.paymentStatus === "DEPOSIT";
   const trackLabel = needsBalance ? "Pay balance" : "Track";
+  const heading = rugHeading(booking);
 
   return (
     <Link
@@ -199,8 +205,13 @@ function LiveBookingCard({ booking }: { booking: Booking }) {
             BOOKING {booking.id}
           </div>
           <div className="mt-[9px] text-[20px] font-extrabold tracking-[-0.01em] text-[#000b49] sm:text-[24px]">
-            {rugTitle(booking)}
+            {heading.title}
           </div>
+          {heading.names ? (
+            <p className="mt-1 text-[13px] leading-snug text-[#6b7280]">
+              {heading.names}
+            </p>
+          ) : null}
           <div className="mt-[11px] flex flex-wrap items-center gap-x-[14px] gap-y-1 text-[13px] text-[#6b7280]">
             <span>{meta.when}</span>
             <span className="text-[#d8dde4]">·</span>
@@ -269,6 +280,7 @@ function PastBookingRow({ booking }: { booking: Booking }) {
         ? `cancelled ${day || ""}`.trim()
         : day || "";
   const total = formatRand(amountDueCentsForBooking(booking));
+  const heading = rugHeading(booking);
 
   return (
     <Link
@@ -276,7 +288,12 @@ function PastBookingRow({ booking }: { booking: Booking }) {
       className="mb-2.5 flex flex-col gap-3 rounded-xl border border-[#e3e7ed] bg-white px-4 py-4 no-underline last:mb-0 sm:flex-row sm:items-center sm:gap-4 sm:px-5"
     >
       <div className="min-w-0 flex-1">
-        <div className="text-[14.5px] font-bold text-[#000b49]">{rugTitle(booking)}</div>
+        <div className="text-[14.5px] font-bold text-[#000b49]">{heading.title}</div>
+        {heading.names ? (
+          <p className="mt-1 text-[12.5px] leading-snug text-[#6b7280]">
+            {heading.names}
+          </p>
+        ) : null}
         <div className="mt-1 text-[12.5px] text-[#9aa0a6]">
           {booking.id}
           {metaDate ? ` · ${metaDate}` : ""}

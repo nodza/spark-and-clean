@@ -13,13 +13,23 @@ import {
 } from "@/lib/coupon";
 import { toClientBooking } from "@/lib/serialize";
 import { createNewBookingAlert } from "@/lib/createNewBookingAlert";
+import { singularBookingRug } from "@/lib/bookingRugs";
+import { parsePostedRugs } from "@/lib/postedRugs";
 import { notifyBookingConfirmed } from "@/lib/email/bookingNotifications";
-import { confirmBookingQuote } from "@/lib/promotion/confirmCoupon";
+import { notifyAdminTeamNewBooking } from "@/lib/email/staffNotifications";
+import { confirmBookingQuote, confirmRugsQuote } from "@/lib/promotion/confirmCoupon";
 import { PASSWORD_CHANGE_REQUIRED_MESSAGE } from "@/lib/accessControl";
 import { rugPhotosForSession } from "@/lib/rugPhotoAccess";
 import { parseRugPhotoKeys } from "@/lib/rugPhotos";
+import {
+  MAX_RUG_COLOR_LEN,
+  MAX_RUG_SPECIAL_NOTES_LEN,
+} from "@/lib/bookingFieldLimits";
 import { isClientRole, isFullAccount, isPersistedClient } from "@/types/user";
 import { attachGeocodedCoordinates } from "@/lib/geocode/provider";
+import { normalizeBookingHandover } from "@/lib/handover";
+import { quoteCollectionFee } from "@/lib/collectionFee";
+import type { Coordinates } from "@/types/booking";
 
 export async function GET() {
   try {
@@ -174,18 +184,48 @@ export async function POST(request: Request) {
       body.rug && typeof body.rug === "object" && !Array.isArray(body.rug)
         ? body.rug
         : null;
+    if (
+      rug?.color !== undefined &&
+      (typeof rug.color !== "string" || rug.color.length > MAX_RUG_COLOR_LEN)
+    ) {
+      return NextResponse.json({ error: "Invalid rug color" }, { status: 400 });
+    }
+    if (
+      rug?.specialNotes !== undefined &&
+      (typeof rug.specialNotes !== "string" ||
+        rug.specialNotes.length > MAX_RUG_SPECIAL_NOTES_LEN)
+    ) {
+      return NextResponse.json(
+        { error: "Special notes must be 1000 characters or fewer." },
+        { status: 400 }
+      );
+    }
     const addOns =
       body.addOns &&
       typeof body.addOns === "object" &&
       !Array.isArray(body.addOns)
         ? body.addOns
         : null;
+    const postedRugs = parsePostedRugs(body.rugs);
+    if (!postedRugs.ok) {
+      return NextResponse.json({ error: postedRugs.error }, { status: 400 });
+    }
 
-    const quoted = confirmBookingQuote({
-      coupon: couponForQuote,
-      rug,
-      addOns,
-    });
+    const quoted = postedRugs.rugs
+      ? confirmRugsQuote({
+          coupon: couponForQuote,
+          rugs: postedRugs.rugs.map((line) => ({
+            type: line.type,
+            widthM: line.widthM,
+            lengthM: line.lengthM,
+            addOns: line.addOns,
+          })),
+        })
+      : confirmBookingQuote({
+          coupon: couponForQuote,
+          rug,
+          addOns,
+        });
     if ("error" in quoted) {
       return NextResponse.json({ error: quoted.error }, { status: 400 });
     }
@@ -195,6 +235,9 @@ export async function POST(request: Request) {
     delete rest.notes;
     delete rest.fieldMessages;
     delete rest.fieldThreadReadAt;
+    delete rest.status;
+    delete rest.collectionConfirmation;
+    delete rest.deliveryConfirmation;
     delete rest.couponHoldId;
     delete rest.promotion;
     delete rest.paymentStatus;
@@ -202,11 +245,13 @@ export async function POST(request: Request) {
     delete rest.couponCode;
     delete rest.estimatedPriceMin;
     delete rest.estimatedPriceMax;
+    delete rest.rugs;
 
     const payload: Record<string, unknown> = {
       ...rest,
       id,
       createdAt: body.createdAt || new Date().toISOString(),
+      status: "BOOKED",
       paymentStatus: "UNPAID",
       estimatedPriceMin: quoted.estimatedPriceMin,
       estimatedPriceMax: quoted.estimatedPriceMax,
@@ -216,14 +261,47 @@ export async function POST(request: Request) {
       },
     };
 
-    if (
+    if (postedRugs.rugs) {
+      const lines = postedRugs.rugs.map((line, index) => {
+        const priced = quoted.lines[index];
+        return singularBookingRug({
+          id: line.id,
+          rug: {
+            type: line.type,
+            color: line.color,
+            specialNotes: line.specialNotes,
+            widthM: line.widthM,
+            lengthM: line.lengthM,
+            areaSqM: priced?.areaSqM ?? 0,
+            photos: line.photos,
+            labelPhotos: line.labelPhotos,
+          },
+          addOns: line.addOns,
+          estimatedPriceMin: priced?.estimatedPriceMin ?? 0,
+          estimatedPriceMax: priced?.estimatedPriceMax ?? 0,
+        });
+      });
+      const first = lines[0];
+      payload.addOns = first.addOns;
+      payload.rug = {
+        type: first.type,
+        ...(first.color ? { color: first.color } : {}),
+        ...(first.specialNotes ? { specialNotes: first.specialNotes } : {}),
+        widthM: first.widthM,
+        lengthM: first.lengthM,
+        areaSqM: first.areaSqM,
+        photos: first.photos ?? [],
+        labelPhotos: first.labelPhotos ?? [],
+      };
+      payload.rugs = lines;
+    } else if (
       payload.rug &&
       typeof payload.rug === "object" &&
       !Array.isArray(payload.rug)
     ) {
       const rug: Record<string, unknown> = {
         ...(payload.rug as Record<string, unknown>),
-        areaSqM: quoted.areaSqM,
+        areaSqM: "areaSqM" in quoted ? quoted.areaSqM : quoted.lines[0]?.areaSqM ?? 0,
       };
       const photos = parseRugPhotoKeys(rug.photos);
       const labelPhotos = parseRugPhotoKeys(rug.labelPhotos);
@@ -236,6 +314,17 @@ export async function POST(request: Request) {
       if (photos) rug.photos = photos;
       if (labelPhotos) rug.labelPhotos = labelPhotos;
       payload.rug = rug;
+      const line = quoted.lines[0];
+      payload.rugs = [
+        singularBookingRug({
+          rug,
+          addOns: payload.addOns as
+            | { odourRemoval?: boolean; stainProtection?: boolean }
+            | undefined,
+          estimatedPriceMin: line?.estimatedPriceMin ?? quoted.subtotalMin,
+          estimatedPriceMax: line?.estimatedPriceMax ?? quoted.subtotalMax,
+        }),
+      ];
     }
 
     if (quoted.promotion) {
@@ -248,6 +337,11 @@ export async function POST(request: Request) {
       payload.userId = session.id;
     }
 
+    const handoverError = normalizeBookingHandover(payload);
+    if (handoverError) {
+      return NextResponse.json({ error: handoverError }, { status: 400 });
+    }
+
     try {
       await attachGeocodedCoordinates(payload);
     } catch (geoErr) {
@@ -258,6 +352,33 @@ export async function POST(request: Request) {
     }
     if (typeof payload.postalCode === "string" && !payload.postalCode.trim()) {
       delete payload.postalCode;
+    }
+
+    const coordinates = readPayloadCoordinates(payload.coordinates);
+    const collectionFee = quoteCollectionFee({
+      handoverIn: payload.handoverIn === "dropoff" ? "dropoff" : "collection",
+      handoverOut: payload.handoverOut === "collect" ? "collect" : "delivery",
+      branchKey: typeof payload.branchKey === "string" ? payload.branchKey : undefined,
+      suburb: typeof payload.suburb === "string" ? payload.suburb : "",
+      city: typeof payload.city === "string" ? payload.city : "",
+      coordinates,
+    });
+    payload.collectionTrips = collectionFee.trips;
+    payload.collectionFeeRand = collectionFee.feeRand;
+    payload.estimatedPriceMin =
+      Number(payload.estimatedPriceMin) + collectionFee.feeRand;
+    payload.estimatedPriceMax =
+      Number(payload.estimatedPriceMax) + collectionFee.feeRand;
+    if (
+      collectionFee.feeRand > 0 &&
+      payload.promotion &&
+      typeof payload.promotion === "object" &&
+      !Array.isArray(payload.promotion)
+    ) {
+      const promotion = payload.promotion as { amountDueCents?: unknown };
+      if (typeof promotion.amountDueCents === "number") {
+        promotion.amountDueCents += collectionFee.feeRand * 100;
+      }
     }
 
     let claimedCode: string | null = null;
@@ -335,10 +456,24 @@ export async function POST(request: Request) {
       console.error("[api/bookings POST] confirmation email", err);
     }
 
+    try {
+      await notifyAdminTeamNewBooking(clientBooking);
+    } catch (err) {
+      console.error("[api/bookings POST] admin email", err);
+    }
+
     return NextResponse.json(clientBooking);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to create booking";
     console.error("[api/bookings POST]", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+function readPayloadCoordinates(value: unknown): Coordinates | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as { lat?: unknown; lng?: unknown };
+  if (typeof raw.lat !== "number" || typeof raw.lng !== "number") return undefined;
+  if (!Number.isFinite(raw.lat) || !Number.isFinite(raw.lng)) return undefined;
+  return { lat: raw.lat, lng: raw.lng };
 }

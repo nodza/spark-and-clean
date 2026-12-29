@@ -79,7 +79,11 @@ export default function AdminVehiclesPage() {
   }, []);
 
   useEffect(() => {
-    if (ready && isFullAdmin) void load();
+    if (!ready || !isFullAdmin) return;
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [ready, isFullAdmin, load]);
 
   const resetForm = () => {

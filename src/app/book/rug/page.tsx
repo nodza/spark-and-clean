@@ -10,13 +10,23 @@ import {
 } from "@/components/booking/Step3Location";
 import { Step4Price } from "@/components/booking/Step4Price";
 import { Step5Review } from "@/components/booking/Step5Review";
+import { RugListActions } from "@/components/booking/RugListActions";
+import { RugSwitcher } from "@/components/booking/RugSwitcher";
 import { BookingSuccessPanel } from "@/components/booking/BookingSuccessPanel";
 import {
   BookingWizardShell,
   CLIENT_STEP_TITLES,
 } from "@/components/booking/BookingWizardShell";
 import { generateBookingReference } from "@/lib/bookingReference";
-import { estimateBookingPrice } from "@/lib/bookingEstimate";
+import { MAX_RUGS_PER_BOOKING } from "@/lib/bookingRugs";
+import { quoteCollectionFee } from "@/lib/collectionFee";
+import {
+  emptyWizardRug,
+  patchWizardRug,
+  quoteWizardRugs,
+  wizardRugDetails,
+  type WizardRug,
+} from "@/lib/wizardRugs";
 import { localCalendarDate } from "@/lib/localCalendarDate";
 import { estimateQuoteMidpointCents } from "@/lib/promotion/applyCoupon";
 import {
@@ -28,8 +38,9 @@ import {
 import { getRugTypeLabel } from "@/data/rugTypes";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookingStore } from "@/store/useBookingStore";
-import { Booking, Customer } from "@/types/booking";
+import { Booking, BookingRug, Customer } from "@/types/booking";
 import { isPersistedClient } from "@/types/user";
+import { branchByKey } from "@/lib/handover";
 
 function latestBookingForEmail(bookings: Booking[], email: string): Booking | undefined {
   const needle = email.toLowerCase();
@@ -42,9 +53,36 @@ function latestBookingForEmail(bookings: Booking[], email: string): Booking | un
     )[0];
 }
 
+function submittedPhotoKeys(values: string[]): string[] {
+  return values.filter(
+    (value) => typeof value === "string" && !value.startsWith("blob:")
+  );
+}
+
+function submittedRugs(rugs: WizardRug[]): BookingRug[] {
+  const quote = quoteWizardRugs(rugs);
+  return rugs.map((rug, index) => ({
+    id: rug.id,
+    type: rug.type,
+    ...(rug.color.trim() ? { color: rug.color.trim() } : {}),
+    ...(rug.specialNotes.trim()
+      ? { specialNotes: rug.specialNotes.trim() }
+      : {}),
+    widthM: rug.widthM,
+    lengthM: rug.lengthM,
+    areaSqM: rug.areaSqM,
+    photos: submittedPhotoKeys(rug.photos),
+    labelPhotos: submittedPhotoKeys(rug.labelPhotos),
+    addOns: rug.addOns,
+    estimatedPriceMin: quote.lines[index]?.totalMin ?? 0,
+    estimatedPriceMax: quote.lines[index]?.totalMax ?? 0,
+  }));
+}
+
 function buildSubmittedBooking(
   formData: Partial<Booking>,
-  bookingId: string
+  bookingId: string,
+  rugs: WizardRug[]
 ): Booking {
   const customer = formData.customer || {
     id: "",
@@ -53,29 +91,45 @@ function buildSubmittedBooking(
     phone: "",
   };
 
+  const inbound = formData.handoverIn === "dropoff" ? "dropoff" : "collection";
+  const outbound = formData.handoverOut === "collect" ? "collect" : "delivery";
+  const branch =
+    inbound === "dropoff" || outbound === "collect"
+      ? branchByKey(formData.branchKey)
+      : null;
+  const officeOnly = inbound === "dropoff" && outbound === "collect" && branch;
+
   return {
     id: bookingId,
     customer: {
       ...customer,
       id: customer.id || `guest-${Date.now()}`,
     },
-    suburb: formData.suburb || "",
-    addressLine1: formData.addressLine1 || "",
-    city: formData.city || "",
+    handoverIn: inbound,
+    handoverOut: outbound,
+    ...(branch ? { branchKey: branch.id } : {}),
+    suburb: officeOnly ? branch.area : formData.suburb || "",
+    addressLine1: officeOnly ? branch.address : formData.addressLine1 || "",
+    city: officeOnly ? branch.serviceCity : formData.city || "",
     ...(formData.postalCode?.trim()
       ? { postalCode: formData.postalCode.trim() }
       : {}),
     coordinates: formData.coordinates,
     collectionDate: formData.collectionDate || localCalendarDate(),
-    collectionSlot: formData.collectionSlot || "MORNING",
-    rug: formData.rug || {
+    ...(inbound === "collection"
+      ? { collectionSlot: formData.collectionSlot || "MORNING" }
+      : {}),
+    rugs: submittedRugs(rugs),
+    rug: rugs[0]
+      ? wizardRugDetails(rugs[0])
+      : formData.rug || {
       type: "",
       widthM: null,
       lengthM: null,
       areaSqM: 0,
       photos: [],
     },
-    addOns: formData.addOns || {
+    addOns: rugs[0]?.addOns || formData.addOns || {
       odourRemoval: false,
       stainProtection: false,
     },
@@ -106,6 +160,16 @@ export default function BookingWizard() {
   const [step1Errors, setStep1Errors] = useState<FieldErrors>({});
   const [step3Errors, setStep3Errors] = useState<FieldErrors>({});
   const [sizeSkipped, setSizeSkipped] = useState(false);
+  const [wizardRugs, setWizardRugs] = useState<WizardRug[]>(() => [emptyWizardRug()]);
+  const [activeRugIndex, setActiveRugIndex] = useState(0);
+  const [skippedSizeIds, setSkippedSizeIds] = useState<Record<string, boolean>>({});
+  const activeRugIndexRef = useRef(0);
+  const activeRugIdRef = useRef(wizardRugs[0]?.id ?? "");
+  useEffect(() => {
+    activeRugIndexRef.current = activeRugIndex;
+    const id = wizardRugs[activeRugIndex]?.id;
+    if (id) activeRugIdRef.current = id;
+  }, [activeRugIndex, wizardRugs]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [locatingAddress, setLocatingAddress] = useState(false);
@@ -128,6 +192,8 @@ export default function BookingWizard() {
       stainProtection: false,
     },
     customer: { id: "", name: "", email: "", phone: "" },
+    handoverIn: "collection",
+    handoverOut: "delivery",
   });
 
   useEffect(() => {
@@ -135,94 +201,131 @@ export default function BookingWizard() {
     void fetchBookings({ silent: true });
   }, [ready, sessionEmail, fetchBookings]);
 
-  useEffect(() => {
-    if (!ready || !sessionEmail) return;
+  const [customerInputs, setCustomerInputs] = useState<{
+    ready: boolean;
+    sessionEmail: string | null;
+    bookings: typeof bookings;
+    user: typeof user;
+  } | null>(null);
+  if (
+    !customerInputs ||
+    customerInputs.ready !== ready ||
+    customerInputs.sessionEmail !== sessionEmail ||
+    customerInputs.bookings !== bookings ||
+    customerInputs.user !== user
+  ) {
+    setCustomerInputs({ ready, sessionEmail, bookings, user });
+    if (ready && sessionEmail) {
+      const prior = latestBookingForEmail(bookings, sessionEmail);
+      const sessionName = user?.name?.trim() || "";
+      const sessionPhone = user?.phone?.trim() || "";
 
-    const prior = latestBookingForEmail(bookings, sessionEmail);
-    const sessionName = user?.name?.trim() || "";
-    const sessionPhone = user?.phone?.trim() || "";
+      setFormData((prev) => {
+        const customer: Customer = prev.customer || {
+          id: "",
+          name: "",
+          email: "",
+          phone: "",
+        };
 
-    setFormData((prev) => {
-      const customer: Customer = prev.customer || {
-        id: "",
-        name: "",
-        email: "",
-        phone: "",
-      };
+        const looksAutoName =
+          !customer.name || customer.name === sessionName;
+        const looksAutoPhone =
+          !customer.phone || customer.phone === sessionPhone;
 
-      const looksAutoName =
-        !customer.name || customer.name === sessionName;
-      const looksAutoPhone =
-        !customer.phone || customer.phone === sessionPhone;
+        const next: Customer = {
+          id: customer.id || prior?.customer.id || user?.id || "",
+          email: sessionEmail,
+          name: looksAutoName
+            ? prior?.customer.name || sessionName
+            : customer.name,
+          phone: looksAutoPhone
+            ? prior?.customer.phone || sessionPhone
+            : customer.phone,
+        };
 
-      const next: Customer = {
-        id: customer.id || prior?.customer.id || user?.id || "",
-        email: sessionEmail,
-        name: looksAutoName
-          ? prior?.customer.name || sessionName
-          : customer.name,
-        phone: looksAutoPhone
-          ? prior?.customer.phone || sessionPhone
-          : customer.phone,
-      };
+        if (
+          next.email === customer.email &&
+          next.name === customer.name &&
+          next.phone === customer.phone &&
+          next.id === customer.id
+        ) {
+          return prev;
+        }
 
-      if (
-        next.email === customer.email &&
-        next.name === customer.name &&
-        next.phone === customer.phone &&
-        next.id === customer.id
-      ) {
-        return prev;
-      }
-
-      return { ...prev, customer: next };
-    });
-  }, [ready, sessionEmail, bookings, user]);
+        return { ...prev, customer: next };
+      });
+    }
+  }
 
   const totalSteps = 5;
-  const estimate = useMemo(
-    () => estimateBookingPrice(formData),
-    [formData.rug, formData.addOns]
-  );
-
-  useEffect(() => {
-    if (formData.couponCode) return;
+  const bookingQuote = useMemo(() => quoteWizardRugs(wizardRugs), [wizardRugs]);
+  const estimate = {
+    totalMin: bookingQuote.totalMin,
+    totalMax: bookingQuote.totalMax,
+    dimensionsSkipped: bookingQuote.dimensionsSkipped,
+  };
+  const priceSyncKey = formData.couponCode
+    ? `coupon:${formData.couponCode}`
+    : `${estimate.totalMin}:${estimate.totalMax}:${formData.estimatedPriceMin ?? ""}:${formData.estimatedPriceMax ?? ""}:${formData.promotion ? "1" : "0"}`;
+  const [appliedPriceSync, setAppliedPriceSync] = useState<string | null>(null);
+  if (priceSyncKey !== appliedPriceSync) {
+    setAppliedPriceSync(priceSyncKey);
     if (
-      formData.estimatedPriceMin === estimate.totalMin &&
-      formData.estimatedPriceMax === estimate.totalMax &&
-      !formData.promotion
+      !formData.couponCode &&
+      (formData.estimatedPriceMin !== estimate.totalMin ||
+        formData.estimatedPriceMax !== estimate.totalMax ||
+        formData.promotion)
     ) {
-      return;
+      setFormData((prev) => {
+        if (prev.couponCode) return prev;
+        if (
+          prev.estimatedPriceMin === estimate.totalMin &&
+          prev.estimatedPriceMax === estimate.totalMax &&
+          !prev.promotion
+        ) {
+          return prev;
+        }
+        const rest = { ...prev };
+        delete rest.promotion;
+        return {
+          ...rest,
+          estimatedPriceMin: estimate.totalMin,
+          estimatedPriceMax: estimate.totalMax,
+        };
+      });
     }
-    setFormData((prev) => {
-      if (prev.couponCode) return prev;
-      const { promotion: _promotion, ...rest } = prev;
-      return {
-        ...rest,
-        estimatedPriceMin: estimate.totalMin,
-        estimatedPriceMax: estimate.totalMax,
-      };
+  }
+
+  const persistActiveRugFromForm = () => {
+    const rugId = activeRugIdRef.current;
+    setWizardRugs((prev) => {
+      const index = prev.findIndex((rug) => rug.id === rugId);
+      if (index < 0) return prev;
+      const next = [...prev];
+      next[index] = patchWizardRug(prev[index], {
+        rug: formData.rug,
+        addOns: formData.addOns,
+      });
+      return next;
     });
-  }, [
-    estimate.totalMin,
-    estimate.totalMax,
-    formData.couponCode,
-    formData.estimatedPriceMin,
-    formData.estimatedPriceMax,
-    formData.promotion,
-  ]);
+  };
 
   const nextStep = async () => {
     if (locatingRef.current) return;
+    if (step === 1 || step === 2) {
+      persistActiveRugFromForm();
+    }
     if (step === 1) {
-      if (!formData.rug?.type) {
-        setShowTypeError(true);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        return;
-      }
-      const dimErrors = validateStep1Dimensions(formData.rug);
-      setStep1Errors(dimErrors);
-      if (hasFieldErrors(dimErrors)) {
+      const invalid = wizardRugs.findIndex((rug) => {
+        if (!rug.type.trim()) return true;
+        return hasFieldErrors(validateStep1Dimensions(rug));
+      });
+      if (invalid >= 0) {
+        const rug = wizardRugs[invalid];
+        showRug(invalid);
+        setShowTypeError(!rug.type.trim());
+        setStep1Errors(validateStep1Dimensions(rug));
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
@@ -265,6 +368,9 @@ export default function BookingWizard() {
   };
 
   const prevStep = () => {
+    if (step === 1 || step === 2 || step === 4) {
+      persistActiveRugFromForm();
+    }
     setStep((s) => Math.max(s - 1, 1));
     window.scrollTo({ top: 0, behavior: "auto" });
   };
@@ -285,12 +391,149 @@ export default function BookingWizard() {
       return next;
     });
 
+  const showRug = (index: number) => {
+    const target = wizardRugs[index];
+    if (!target) return;
+    const from = activeRugIndexRef.current;
+
+    // Persist the rug we're leaving from the live form (photos included) before
+    // Step2Photos remounts — its mount effect must not write to the old index.
+    if (from !== index) {
+      setWizardRugs((prev) => {
+        const next = [...prev];
+        if (next[from]) {
+          next[from] = patchWizardRug(next[from], {
+            rug: formData.rug,
+            addOns: formData.addOns,
+          });
+        }
+        return next;
+      });
+    }
+
+    // Sync refs before React re-renders children so photo sync hits this rug.
+    activeRugIndexRef.current = index;
+    activeRugIdRef.current = target.id;
+    setActiveRugIndex(index);
+    setSizeSkipped(Boolean(skippedSizeIds[target.id]));
+    setFormData((prev) => ({
+      ...prev,
+      rug: wizardRugDetails(target),
+      addOns: target.addOns,
+    }));
+  };
+
   const updateFormData = (data: Partial<Booking>) => {
+    const rugId = activeRugIdRef.current;
+    setWizardRugs((prev) => {
+      const index = prev.findIndex((rug) => rug.id === rugId);
+      const fallback = activeRugIndexRef.current;
+      const i = index >= 0 ? index : fallback;
+      if (i < 0 || i >= prev.length) return prev;
+      const next = [...prev];
+      next[i] = patchWizardRug(next[i], {
+        rug: data.rug,
+        addOns: data.addOns,
+      });
+      return next;
+    });
     setFormData((prev) => ({ ...prev, ...data }));
+  };
+
+  const scrollBookingToTop = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const addRug = () => {
+    if (
+      photoGate.busy ||
+      photoGate.failed ||
+      wizardRugs.length >= MAX_RUGS_PER_BOOKING
+    ) {
+      return;
+    }
+    const current = wizardRugs[activeRugIndex];
+    if (!current?.type) {
+      setShowTypeError(true);
+      setStep(1);
+      scrollBookingToTop();
+      return;
+    }
+    const dimErrors = validateStep1Dimensions(current);
+    setStep1Errors(dimErrors);
+    if (hasFieldErrors(dimErrors)) {
+      setStep(1);
+      document.getElementById("rug-dimensions")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      return;
+    }
+    const created = emptyWizardRug();
+    // Flush the current rug (incl. photos) before focusing the new empty one.
+    setWizardRugs((prev) => {
+      const next = [...prev];
+      const from = activeRugIndexRef.current;
+      if (next[from]) {
+        next[from] = patchWizardRug(next[from], {
+          rug: formData.rug,
+          addOns: formData.addOns,
+        });
+      }
+      return [...next, created];
+    });
+    const nextIndex = wizardRugs.length;
+    activeRugIndexRef.current = nextIndex;
+    activeRugIdRef.current = created.id;
+    setActiveRugIndex(nextIndex);
+    setSizeSkipped(false);
+    setShowTypeError(false);
+    setStep1Errors({});
+    setFormData((prev) => ({
+      ...prev,
+      rug: wizardRugDetails(created),
+      addOns: created.addOns,
+    }));
+    setStep(1);
+    requestAnimationFrame(scrollBookingToTop);
+  };
+
+  const removeRug = () => {
+    if (wizardRugs.length < 2 || photoGate.busy) return;
+    const removed = wizardRugs[activeRugIndex];
+    const next = wizardRugs.filter((_, index) => index !== activeRugIndex);
+    const index = Math.min(activeRugIndex, next.length - 1);
+    activeRugIndexRef.current = index;
+    activeRugIdRef.current = next[index].id;
+    setWizardRugs(next);
+    setActiveRugIndex(index);
+    setSkippedSizeIds((prev) => {
+      if (!removed) return prev;
+      const copy = { ...prev };
+      delete copy[removed.id];
+      return copy;
+    });
+    setSizeSkipped(Boolean(skippedSizeIds[next[index].id]));
+    setFormData((prev) => ({
+      ...prev,
+      rug: wizardRugDetails(next[index]),
+      addOns: next[index].addOns,
+    }));
   };
 
   const confirmBooking = async () => {
     if (!termsAccepted || isSubmitting) return;
+
+    if (photoGate.busy || photoGate.failed) {
+      setStep(2);
+      setSubmitError(
+        photoGate.busy
+          ? "Wait for photos to finish uploading."
+          : "Retry or remove photos that failed to upload."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
 
     const contactErrors = validateStep3Contact({
       ...formData,
@@ -300,13 +543,27 @@ export default function BookingWizard() {
         email: sessionEmail || formData.customer?.email || "",
       },
     });
-    const dimErrors = validateStep1Dimensions(formData.rug);
-    if (hasFieldErrors(contactErrors) || hasFieldErrors(dimErrors)) {
+    const invalidRug = wizardRugs.findIndex((rug) => {
+      if (!rug.type.trim()) return true;
+      return hasFieldErrors(validateStep1Dimensions(rug));
+    });
+    if (hasFieldErrors(contactErrors) || invalidRug >= 0) {
       setStep3Errors(contactErrors);
-      setStep1Errors(dimErrors);
-      if (hasFieldErrors(dimErrors)) setStep(1);
-      else if (hasFieldErrors(contactErrors)) setStep(3);
+      if (invalidRug >= 0) {
+        const rug = wizardRugs[invalidRug];
+        showRug(invalidRug);
+        setStep1Errors(validateStep1Dimensions(rug));
+        setShowTypeError(!rug.type.trim());
+        setStep(1);
+      } else if (hasFieldErrors(contactErrors)) {
+        setStep(3);
+      }
       setSubmitError("Please fix the highlighted fields before confirming.");
+      return;
+    }
+    if (formData.couponCode && bookingQuote.dimensionsSkipped) {
+      setSubmitError("Rug width and length are required to apply a coupon");
+      setStep(4);
       return;
     }
 
@@ -320,13 +577,20 @@ export default function BookingWizard() {
       email: sessionEmail || formData.customer?.email || "",
     };
 
-    const bookingId = generateBookingReference(formData.city);
+    const branchForRef =
+      formData.handoverIn === "dropoff" || formData.handoverOut === "collect"
+        ? branchByKey(formData.branchKey)
+        : null;
+    const bookingId = generateBookingReference(
+      formData.city || branchForRef?.serviceCity
+    );
     const booking = buildSubmittedBooking(
       {
         ...formData,
         customer: contact,
       },
-      bookingId
+      bookingId,
+      wizardRugs
     );
 
     const created = await addBooking(booking);
@@ -360,29 +624,48 @@ export default function BookingWizard() {
     );
   }
 
-  const addOnCount = [
-    formData.addOns?.odourRemoval,
-    formData.addOns?.stainProtection,
-  ].filter(Boolean).length;
+  const addOnCount = wizardRugs.reduce(
+    (count, rug) =>
+      count +
+      (rug.addOns.odourRemoval ? 1 : 0) +
+      (rug.addOns.stainProtection ? 1 : 0),
+    0
+  );
+  const rugSummaryLabel =
+    wizardRugs.length > 1
+      ? `${wizardRugs.length} rugs`
+      : getRugTypeLabel(wizardRugs[0]?.type);
 
   const hasCoupon = Boolean(formData.couponCode?.trim());
-  const quotedMin =
+  const collectionFee = quoteCollectionFee({
+    handoverIn: formData.handoverIn,
+    handoverOut: formData.handoverOut,
+    branchKey: formData.branchKey,
+    suburb: formData.suburb,
+    city: formData.city,
+    coordinates: formData.coordinates,
+  });
+  const cleaningMin =
     hasCoupon && typeof formData.estimatedPriceMin === "number"
       ? formData.estimatedPriceMin
       : estimate.totalMin;
-  const quotedMax =
+  const cleaningMax =
     hasCoupon && typeof formData.estimatedPriceMax === "number"
       ? formData.estimatedPriceMax
       : estimate.totalMax;
+  const quotedMin = cleaningMin + collectionFee.feeRand;
+  const quotedMax = cleaningMax + collectionFee.feeRand;
   const priceKnown = !estimate.dimensionsSkipped && estimate.totalMin > 0;
   const formatRand = (rands: number) => `R${Math.round(rands)}`;
   const formatCents = (cents: number) => `R${Math.round(cents / 100)}`;
 
-  const estimatePrimary = priceKnown ? formatRand(estimate.totalMin) : "TBC";
+  const estimateWithFeeMin = estimate.totalMin + collectionFee.feeRand;
+  const estimateWithFeeMax = estimate.totalMax + collectionFee.feeRand;
+  const estimatePrimary = priceKnown ? formatRand(estimateWithFeeMin) : "TBC";
   const estimateHint = !priceKnown
     ? "Measured on pickup"
-    : estimate.totalMax > estimate.totalMin
-      ? `up to ${formatRand(estimate.totalMax)}`
+    : estimateWithFeeMax > estimateWithFeeMin
+      ? `up to ${formatRand(estimateWithFeeMax)}`
       : undefined;
 
   const discountCents =
@@ -394,15 +677,21 @@ export default function BookingWizard() {
         ? Math.max(
             0,
             estimateQuoteMidpointCents(estimate.totalMin, estimate.totalMax) -
-              estimateQuoteMidpointCents(quotedMin, quotedMax)
+              estimateQuoteMidpointCents(cleaningMin, cleaningMax)
           )
         : 0;
   const amountDueCents =
-    hasCoupon &&
+    (hasCoupon &&
     typeof formData.promotion?.amountDueCents === "number" &&
     formData.promotion.amountDueCents >= 0
       ? formData.promotion.amountDueCents
-      : estimateQuoteMidpointCents(quotedMin, quotedMax);
+      : estimateQuoteMidpointCents(cleaningMin, cleaningMax)) +
+    collectionFee.feeRand * 100;
+
+  const activeRug = wizardRugs[activeRugIndex];
+  const activeRugName = activeRug?.type
+    ? `Rug ${activeRugIndex + 1}, ${getRugTypeLabel(activeRug.type)}`
+    : `Rug ${activeRugIndex + 1}`;
 
   const isLastStep = step === totalSteps;
   const photosBlocking = step === 2 && (photoGate.busy || photoGate.failed);
@@ -415,7 +704,7 @@ export default function BookingWizard() {
       totalSteps={totalSteps}
       title={CLIENT_STEP_TITLES[step - 1]}
       summary={{
-        rugLabel: getRugTypeLabel(formData.rug?.type),
+        rugLabel: rugSummaryLabel,
         cityLabel: formData.city?.trim() || "—",
         addOnsLabel: addOnCount ? `${addOnCount} selected` : "none",
         estimatePrimary,
@@ -430,7 +719,9 @@ export default function BookingWizard() {
                   ? `${formatRand(quotedMin)} – ${formatRand(quotedMax)}`
                   : undefined,
             }
-          : {}),
+          : step === 5 && priceKnown
+            ? { totalPrimary: formatCents(amountDueCents) }
+            : {}),
       }}
       showBack={step > 1}
       onBack={prevStep}
@@ -465,20 +756,44 @@ export default function BookingWizard() {
                 : undefined
       }
     >
-      {step === 1 && (
-        <Step1Details
-          data={formData}
-          update={updateFormData}
-          showTypeError={showTypeError}
-          onTypeSelected={() => setShowTypeError(false)}
-          errors={step1Errors}
-          onClearError={clearStep1Error}
-          sizeSkipped={sizeSkipped}
-          onSizeSkippedChange={setSizeSkipped}
+      {(step === 1 || step === 2 || step === 4) && (
+        <RugSwitcher
+          rugs={wizardRugs}
+          activeIndex={activeRugIndex}
+          rugName={activeRugName}
+          onSelect={showRug}
+          onRemove={removeRug}
+          disabled={photoGate.busy || photoGate.failed}
         />
+      )}
+      {step === 1 && (
+        <>
+          <Step1Details
+            data={formData}
+            update={updateFormData}
+            showTypeError={showTypeError}
+            onTypeSelected={() => setShowTypeError(false)}
+            errors={step1Errors}
+            onClearError={clearStep1Error}
+            sizeSkipped={sizeSkipped}
+            onSizeSkippedChange={(skipped) => {
+              setSizeSkipped(skipped);
+              const id = wizardRugs[activeRugIndex]?.id;
+              if (!id) return;
+              setSkippedSizeIds((prev) => ({ ...prev, [id]: skipped }));
+            }}
+          />
+          <RugListActions
+            rugCount={wizardRugs.length}
+            disabled={photoGate.busy || photoGate.failed}
+            onAdd={addRug}
+          />
+        </>
       )}
       {step === 2 && (
         <Step2Photos
+          key={wizardRugs[activeRugIndex]?.id}
+          rugId={wizardRugs[activeRugIndex]?.id}
           data={formData}
           update={updateFormData}
           onUploadGateChange={onPhotoGate}
@@ -495,10 +810,18 @@ export default function BookingWizard() {
           locating={locatingAddress}
         />
       )}
-      {step === 4 && <Step4Price data={formData} update={updateFormData} />}
+      {step === 4 && (
+        <Step4Price
+          data={formData}
+          update={updateFormData}
+          bookingQuote={bookingQuote}
+        />
+      )}
       {step === 5 && (
         <Step5Review
           data={formData}
+          rugs={wizardRugs}
+          rugLines={bookingQuote.lines}
           termsAccepted={termsAccepted}
           onTermsAcceptedChange={setTermsAccepted}
         />

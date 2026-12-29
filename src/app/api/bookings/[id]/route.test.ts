@@ -7,11 +7,13 @@ const mocks = vi.hoisted(() => ({
   bookingFindOneAndUpdate: vi.fn(),
   bookingUpdateOne: vi.fn(),
   driverFindOne: vi.fn(),
+  userFindOne: vi.fn(),
   paymentFind: vi.fn(),
   couponFindOne: vi.fn(),
   punchOnce: vi.fn(),
   creditReferrerOnce: vi.fn(),
   deliveryClientId: vi.fn(),
+  deleteBookingSignature: vi.fn(),
   listDayVehiclesForDriver: vi.fn(),
   vehiclesByDriverId: vi.fn(),
 }));
@@ -50,6 +52,14 @@ vi.mock("@/lib/vehicleStore", () => ({
 vi.mock("@/lib/email/bookingNotifications", () => ({
   notifyAfterBookingUpdate: vi.fn(async () => undefined),
 }));
+vi.mock("@/lib/email/staffNotifications", () => ({
+  notifyDriverAssigned: vi.fn(async () => undefined),
+}));
+vi.mock("@/models/User", () => ({
+  User: {
+    findOne: (...args: unknown[]) => mocks.userFindOne(...args),
+  },
+}));
 vi.mock("@/lib/s3RugPhotos", () => ({
   presentPhotoList: async (values?: string[]) =>
     (values ?? []).flatMap((value) => {
@@ -62,8 +72,15 @@ vi.mock("@/lib/s3RugPhotos", () => ({
       return [];
     }),
 }));
+vi.mock("@/lib/s3BookingSignatures", () => ({
+  deleteBookingSignature: mocks.deleteBookingSignature,
+}));
+vi.mock("@/lib/bookingSignatureAccess", () => ({
+    bookingSignaturesForSession: async (booking: unknown) => booking,
+}));
 
 import { notifyAfterBookingUpdate } from "@/lib/email/bookingNotifications";
+import { notifyDriverAssigned } from "@/lib/email/staffNotifications";
 import { GET, PATCH } from "./route";
 
 const sarahId = "507f1f77bcf86cd799439011";
@@ -111,7 +128,29 @@ function sarahBooking(overrides: Record<string, unknown> = {}) {
       phone: "0820000000",
       email: "sarah@example.com",
     },
-    rug: { type: "Persian", areaSqM: 6, tagCode: "SC-RUG-1" },
+    rug: {
+      type: "Persian",
+      areaSqM: 6,
+      tagCode: "SC-RUG-1",
+      collectionPhotos: [
+        "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+        "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+      ],
+    },
+    collectionConfirmation: {
+      signatureKey:
+        "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png",
+      driverName: "Mark",
+      confirmedAt: "2026-10-26T08:00:00.000Z",
+    },
+    deliveryConfirmation: {
+      confirmed: true,
+      clientName: "Sarah",
+      signatureKey:
+        "booking-signatures/2026/10/22222222-2222-4222-8222-222222222222.png",
+      confirmedAt: "2026-10-26T08:00:00.000Z",
+      comments: "",
+    },
     ...overrides,
   };
 }
@@ -124,7 +163,10 @@ beforeEach(() => {
   mocks.listDayVehiclesForDriver.mockResolvedValue([]);
   mocks.vehiclesByDriverId.mockResolvedValue(new Map());
   mocks.driverFindOne.mockImplementation(() =>
-    driverLean({ name: "Mark", phone: "0821111111" })
+    driverLean({ name: "Mark", phone: "0821111111", isActive: true })
+  );
+  mocks.userFindOne.mockImplementation(() =>
+    driverLean({ _id: "tech-1", disabledAt: null, isActive: true })
   );
   mocks.deliveryClientId.mockImplementation(
     async (booking: { userId?: unknown }) => booking.userId ?? null
@@ -222,6 +264,34 @@ describe("PATCH /api/bookings/[id] loyalty punch", () => {
     expect(update.$set).not.toHaveProperty("billing");
   });
 
+  it("refuses collection status updates when no client signature is recorded", async () => {
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          collectionConfirmation: undefined,
+        })
+      )
+    );
+
+    const res = await patch({ status: "COLLECTED" });
+
+    expect(res.status).toBe(409);
+    expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refuses delivery status updates without the client's confirmation", async () => {
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ deliveryConfirmation: undefined }))
+    );
+
+    const res = await patch({ status: "DELIVERED" });
+
+    expect(res.status).toBe(409);
+    expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.punchOnce).not.toHaveBeenCalled();
+  });
+
   it("lets a full admin mark a job collected without a rug tag", async () => {
     mocks.bookingFindOne.mockImplementation(() =>
       lean(
@@ -264,18 +334,49 @@ describe("PATCH /api/bookings/[id] loyalty punch", () => {
     expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it("lets a technician mark a job collected without collection photos", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          rug: { type: "Persian", areaSqM: 6, tagCode: "SC-RUG-1" },
+        })
+      )
+    );
+
+    const res = await patch({ status: "COLLECTED" });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalled();
+  });
+
   it("restores the previous status when the punch cannot be saved", async () => {
     mocks.punchOnce.mockRejectedValue(new Error("Could not award the loyalty punch."));
+    mocks.deleteBookingSignature.mockResolvedValue(undefined);
 
     const res = await patch({ status: "DELIVERED" });
     const payload = await res.json();
 
-    expect(res.status).toBe(500);
-    expect(payload.error).toBe("Could not award the loyalty punch.");
+    expect(res.status).toBe(409);
+    expect(payload.error).toBe(
+      "Delivery could not be finished because loyalty punches failed. The stop was reopened — ask the client to sign again."
+    );
     expect(mocks.creditReferrerOnce).not.toHaveBeenCalled();
     expect(mocks.bookingUpdateOne).toHaveBeenCalledWith(
       { id: "SC-SARAH", status: "DELIVERED" },
-      { $set: { status: "READY" } }
+      {
+        $set: { status: "READY" },
+        $unset: { deliveryConfirmation: "" },
+      }
+    );
+    expect(mocks.deleteBookingSignature).toHaveBeenCalledWith(
+      "booking-signatures/2026/10/22222222-2222-4222-8222-222222222222.png"
     );
   });
 
@@ -341,6 +442,46 @@ describe("PATCH /api/bookings/[id] loyalty punch", () => {
   });
 });
 
+describe("PATCH /api/bookings/[id] driver assignment email", () => {
+  it("emails the new driver and still saves when that email throws", async () => {
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "BOOKED", updatedAt: new Date("2026-09-01T08:00:00.000Z") }))
+    );
+
+    const res = await patch({ assignedDriverId: "driver_thabo" });
+    expect(res.status).toBe(200);
+    expect(notifyDriverAssigned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        previousDriverId: "driver_mark",
+        nextDriverId: "driver_thabo",
+      })
+    );
+
+    vi.mocked(notifyDriverAssigned).mockClear();
+    const same = await patch({ assignedDriverId: "driver_mark" });
+    expect(same.status).toBe(200);
+    expect(notifyDriverAssigned).not.toHaveBeenCalled();
+
+    vi.mocked(notifyDriverAssigned).mockClear();
+    const cleared = await patch({ assignedDriverId: null });
+    expect(cleared.status).toBe(200);
+    expect(notifyDriverAssigned).not.toHaveBeenCalled();
+
+    vi.mocked(notifyDriverAssigned).mockRejectedValueOnce(new Error("smtp down"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failed = await patch({ assignedDriverId: "driver_thabo" });
+    expect(failed.status).toBe(200);
+    expect((await failed.json()).assignedDriverId).toBe("driver_thabo");
+    errorSpy.mockRestore();
+  });
+
+  it("does not email the driver when only the status changes", async () => {
+    const res = await patch({ status: "CLEANING" });
+    expect(res.status).toBe(200);
+    expect(notifyDriverAssigned).not.toHaveBeenCalled();
+  });
+});
+
 describe("PATCH /api/bookings/[id] measured size", () => {
   function technician() {
     mocks.getSession.mockResolvedValue({
@@ -363,6 +504,10 @@ describe("PATCH /api/bookings/[id] measured size", () => {
             lengthM: null,
             areaSqM: 0,
             tagCode: "SC-RUG-1",
+            collectionPhotos: [
+              "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+              "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+            ],
           },
         })
       )
@@ -395,6 +540,10 @@ describe("PATCH /api/bookings/[id] measured size", () => {
             lengthM: 4,
             areaSqM: 20,
             tagCode: "SC-RUG-1",
+            collectionPhotos: [
+              "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+              "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+            ],
           },
         })
       )
@@ -409,6 +558,187 @@ describe("PATCH /api/bookings/[id] measured size", () => {
     expect(update.$set).toEqual({ status: "COLLECTED" });
     expect(update.$set).not.toHaveProperty("measuredQuote");
     expect(update.$set).not.toHaveProperty("rug.widthM");
+  });
+});
+
+describe("PATCH /api/bookings/[id] pickup rug details", () => {
+  it("lets the assigned technician update rug color and special notes before collection", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "SCHEDULED" }))
+    );
+
+    const res = await patch({ rugColor: "  Blue and cream  ", specialNotes: "  Loose fringe  " });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: expect.objectContaining({
+          "rug.color": "Blue and cream",
+          "rug.specialNotes": "Loose fringe",
+          rugs: [
+            expect.objectContaining({
+              id: "rug-1",
+              color: "Blue and cream",
+              specialNotes: "Loose fringe",
+            }),
+          ],
+        }),
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
+  it("lets the assigned technician update rug details on a booked job", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "BOOKED" }))
+    );
+
+    const res = await patch({ rugColor: "Blue", specialNotes: "Loose fringe" });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: expect.objectContaining({
+          "rug.color": "Blue",
+          "rug.specialNotes": "Loose fringe",
+          rugs: [
+            expect.objectContaining({
+              id: "rug-1",
+              color: "Blue",
+              specialNotes: "Loose fringe",
+            }),
+          ],
+        }),
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
+  it("updates colour on the chosen rug line without rewriting sibling rugs", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          rugs: [
+            {
+              id: "line-a",
+              type: "Persian",
+              areaSqM: 6,
+              addOns: { odourRemoval: false, stainProtection: false },
+              estimatedPriceMin: 720,
+              estimatedPriceMax: 864,
+            },
+            {
+              id: "line-b",
+              type: "Kilim",
+              areaSqM: 2,
+              addOns: { odourRemoval: false, stainProtection: false },
+              estimatedPriceMin: 160,
+              estimatedPriceMax: 192,
+            },
+          ],
+        })
+      )
+    );
+
+    const res = await patch({
+      rugId: "line-b",
+      rugColor: "Red",
+      specialNotes: "Corner wear",
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: {
+          "rugs.$[rugLine].color": "Red",
+          "rugs.$[rugLine].specialNotes": "Corner wear",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+        arrayFilters: [{ "rugLine.id": "line-b" }],
+      }
+    );
+  });
+
+  it("rejects pickup rug detail edits after collection", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "COLLECTED" }))
+    );
+
+    const res = await patch({ specialNotes: "Loose fringe" });
+
+    expect(res.status).toBe(409);
+    expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("lets the assigned technician save collection photos for a rug", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "SCHEDULED" }))
+    );
+    const photos = [
+      "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+      "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+    ];
+
+    const res = await patch({
+      collectionPhotos: photos,
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: expect.objectContaining({
+          "rug.collectionPhotos": photos,
+        }),
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
+  it("does not allow clients to update pickup rug details", async () => {
+    mocks.getSession.mockResolvedValue({ id: sarahId, role: "client" });
+
+    const res = await patch({ rugColor: "Blue" });
+
+    expect(res.status).toBe(403);
+    expect(mocks.bookingFindOne).not.toHaveBeenCalled();
   });
 });
 
@@ -513,6 +843,7 @@ describe("GET /api/bookings/[id] rug photos", () => {
             areaSqM: 6,
             photos: [RUG_KEY],
             labelPhotos: [RUG_KEY],
+            collectionPhotos: [RUG_KEY],
           },
         })
       )
@@ -527,6 +858,7 @@ describe("GET /api/bookings/[id] rug photos", () => {
       `https://signed.example/${RUG_KEY}?expires=900`,
     ]);
     expect(payload.rug.labelPhotos).toEqual(payload.rug.photos);
+    expect(payload.rug.collectionPhotos).toEqual(payload.rug.photos);
     expect(JSON.stringify(payload)).not.toContain(`"${RUG_KEY}"`);
   });
 
@@ -569,7 +901,53 @@ describe("GET /api/bookings/[id] rug photos", () => {
     const payload = await (await get()).json();
     expect(payload.rug.photos).toEqual([]);
     expect(payload.rug.labelPhotos).toEqual([]);
+    expect(payload.rug.collectionPhotos).toEqual([]);
     expect(JSON.stringify(payload)).not.toContain("rug-photos/");
     expect(JSON.stringify(payload)).not.toContain("signed.example");
+  });
+
+  it("returns client rug details without exposing ops internal notes", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: sarahId,
+      email: "sarah@example.com",
+      role: "client",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          rug: {
+            type: "Persian",
+            color: "Blue and cream",
+            specialNotes: "Loose fringe",
+            areaSqM: 6,
+            photos: [],
+            labelPhotos: [],
+          },
+          notes: [{ id: "ops-note", body: "Ops only", author: "Admin", createdAt: "2026-10-01" }],
+        })
+      )
+    );
+
+    const payload = await (await get()).json();
+
+    expect(payload.rug.color).toBe("Blue and cream");
+    expect(payload.rug.specialNotes).toBe("Loose fringe");
+    expect(payload).not.toHaveProperty("notes");
+  });
+
+  it("never exposes stored signature keys or links to a client", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: sarahId,
+      email: "sarah@example.com",
+      role: "client",
+    });
+
+    const payload = await (await get()).json();
+    const serialized = JSON.stringify(payload);
+
+    expect(serialized).not.toContain("booking-signatures/");
+    expect(serialized).not.toContain("signatureUrl");
+    expect(payload).not.toHaveProperty("collectionConfirmation");
+    expect(payload).not.toHaveProperty("deliveryConfirmation");
   });
 });

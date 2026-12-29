@@ -41,9 +41,12 @@ export function useBookingsLiveList(enabled: boolean) {
   useEffect(() => {
     mounted.current = true;
     if (!enabled) return;
-    void sync({ silent: false });
+    const timer = window.setTimeout(() => {
+      void sync({ silent: false });
+    }, 0);
     return () => {
       mounted.current = false;
+      window.clearTimeout(timer);
     };
   }, [enabled, sync]);
 

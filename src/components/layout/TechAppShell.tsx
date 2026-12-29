@@ -91,14 +91,18 @@ export function TechAppShell({
 
   useEffect(() => {
     if (!ready || !user) return;
-    void refreshUnread();
-    const timer = window.setInterval(
-      () => void refreshUnread(),
-      FIELD_INBOX_POLL_MS
-    );
-    const onRead = () => void refreshUnread();
+    let active = true;
+    const run = () => {
+      if (active) void refreshUnread();
+    };
+    queueMicrotask(run);
+    const timer = window.setInterval(run, FIELD_INBOX_POLL_MS);
+    const onRead = () => {
+      if (active) void refreshUnread();
+    };
     window.addEventListener("tech-field-messages-read", onRead);
     return () => {
+      active = false;
       window.clearInterval(timer);
       window.removeEventListener("tech-field-messages-read", onRead);
     };

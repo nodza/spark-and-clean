@@ -1,3 +1,4 @@
+import path from "path";
 import type { NextConfig } from "next";
 
 /**
@@ -33,6 +34,10 @@ const legacyRedirects: { source: string; destination: string }[] = [
 ];
 
 const nextConfig: NextConfig = {
+  // Without a lockfile, Turbopack walks up from src/app and misses next/package.json.
+  turbopack: {
+    root: path.resolve(process.cwd()),
+  },
   async redirects() {
     return legacyRedirects.map(({ source, destination }) => ({
       source,

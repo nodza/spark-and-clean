@@ -45,7 +45,7 @@ function findChain(docs: unknown[]) {
   const limit = vi.fn(() => ({ lean }));
   const skip = vi.fn(() => ({ limit }));
   const sort = vi.fn(() => ({ skip }));
-  const select = vi.fn(() => ({ sort }));
+  const select = vi.fn((..._args: unknown[]) => ({ sort }));
   return { select, sort, skip, limit, lean };
 }
 

@@ -1,5 +1,6 @@
 import type { Booking, BookingStatus, PaymentStatus } from "@/types/booking";
 import { hasRugDimensions } from "@/lib/bookingEstimate";
+import { bookingRugs } from "@/lib/bookingRugs";
 import { APP_TIMEZONE, bookingCalendarDate } from "@/lib/localCalendarDate";
 
 /** Same meaning as the booking wizard when the customer skips size. */
@@ -187,14 +188,24 @@ export function paymentBadgeClass(status: PaymentStatus | string): string {
 }
 
 export function rugSummary(booking: Booking): string {
-  return `${booking.suburb} · ${booking.rug.type} · ${rugDimensionLabel(booking.rug)}`;
+  const lines = bookingRugs(booking);
+  if (lines.length <= 1) {
+    const rug = lines[0];
+    return `${booking.suburb} · ${rug?.type?.trim() || booking.rug.type || "Rug"} · ${rugDimensionLabel(rug ?? booking.rug)}`;
+  }
+  const rugs = lines
+    .map((line) => `${line.type?.trim() || "Rug"} · ${rugDimensionLabel(line)}`)
+    .join(", ");
+  return `${booking.suburb} · ${rugs}`;
 }
 
 const SLOT_ORDER = { MORNING: 0, AFTERNOON: 1 } as const;
 
 export function sortJobsBySlotThenId<T extends Booking>(jobs: T[]): T[] {
   return [...jobs].sort((a, b) => {
-    const slot = SLOT_ORDER[a.collectionSlot] - SLOT_ORDER[b.collectionSlot];
+    const slot =
+      SLOT_ORDER[a.collectionSlot as keyof typeof SLOT_ORDER] -
+      SLOT_ORDER[b.collectionSlot as keyof typeof SLOT_ORDER];
     if (slot !== 0) return slot;
     return a.id.localeCompare(b.id);
   });
