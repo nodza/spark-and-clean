@@ -24,6 +24,8 @@ import { SaveBookingAccountCard } from "@/components/booking/SaveBookingAccountC
 import { RugPhotoGallery } from "@/components/booking/RugPhotoGallery";
 import { bookingStatusVariant } from "@/components/admin/bookingBadges";
 import { bookingRugs } from "@/lib/bookingRugs";
+import { storedCollectionFeeRand } from "@/lib/collectionFee";
+import { isDriverCollection, isDriverDelivery } from "@/lib/handover";
 import {
   bookingAddOnLabels,
   isDisplayablePhotoUrl,
@@ -62,6 +64,23 @@ function formatRand(cents: number) {
 
 function formatEstimate(min: number, max: number) {
   return formatQuoteRange(min, max);
+}
+
+/** Fee line for the client invoice. Hidden when this booking has no driver fee. */
+function invoiceFeeLine(
+  booking: Booking
+): { label: string; value: string } | null {
+  const feeRand = storedCollectionFeeRand(booking.collectionFeeRand);
+  if (feeRand <= 0) return null;
+  const collect = isDriverCollection(booking);
+  const deliver = isDriverDelivery(booking);
+  const label =
+    collect && deliver
+      ? "Collection and delivery fee"
+      : collect
+        ? "Collection fee"
+        : "Delivery fee";
+  return { label, value: formatQuoteRange(feeRand, feeRand) };
 }
 
 function linePriceLabel(rug: BookingRug) {
@@ -208,6 +227,7 @@ export function ClientBookingDetail({
         }))
       )
     : addOns.map((label) => ({ key: label, label }));
+  const feeLine = invoiceFeeLine(booking);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 sm:py-10 pb-16">
@@ -701,11 +721,9 @@ export function ClientBookingDetail({
             {invoiceAddOnRows.map((row) => (
               <InvoiceRow key={row.key} label={row.label} value="Included" tone="teal" />
             ))}
-            <InvoiceRow
-              label={`Collection & delivery — ${booking.suburb}`}
-              value="Included"
-              tone="teal"
-            />
+            {feeLine ? (
+              <InvoiceRow label={feeLine.label} value={feeLine.value} />
+            ) : null}
             {couponCode ? (
               <InvoiceRow
                 label={`Coupon ${couponCode}`}

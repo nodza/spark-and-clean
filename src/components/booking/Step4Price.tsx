@@ -19,7 +19,6 @@ import {
   type CouponPreviewQuote,
 } from "@/lib/promotion/requestCouponPreview";
 import {
-  COLLECTION_FEE_PER_KM_RAND,
   quoteCollectionFee,
   type CollectionFee,
 } from "@/lib/collectionFee";
@@ -75,25 +74,23 @@ function driverFeeCopy(
     };
   }
 
-  const km = fee.distanceKm.toFixed(1);
-  const rate = `R${COLLECTION_FEE_PER_KM_RAND} per km`;
   if (fee.trips >= 2) {
     return {
       title: `Collection and delivery · R${fee.feeRand}`,
-      detail: `We collect the rug and deliver it back. ${km} km from ${fee.branchArea} × ${rate} × 2 trips = R${fee.feeRand}.`,
+      detail: `We collect the rug and deliver it back. The collection and delivery fee is R${fee.feeRand}.`,
     };
   }
 
   if (isDriverCollection(handover)) {
     return {
       title: `Collection · R${fee.feeRand}`,
-      detail: `We collect the rug, and you collect it from the branch when it is ready. ${km} km from ${fee.branchArea} × ${rate} = R${fee.feeRand}.`,
+      detail: `We collect the rug, and you collect it from the branch when it is ready. The collection fee is R${fee.feeRand}.`,
     };
   }
 
   return {
     title: `Delivery · R${fee.feeRand}`,
-    detail: `You drop the rug off at the branch, and we deliver it back. ${km} km from ${fee.branchArea} × ${rate} = R${fee.feeRand}.`,
+    detail: `You drop the rug off at the branch, and we deliver it back. The delivery fee is R${fee.feeRand}.`,
   };
 }
 

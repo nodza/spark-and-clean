@@ -21,7 +21,7 @@ export type BranchContact = {
   googleMapsQuery: string;
   /** Official Google Maps place embed (same pins as sparkandclean.co.za) */
   mapsEmbedUrl: string;
-  /** Branch pin from the maps embed. The collection fee is measured from here. */
+  /** Branch pin from the maps embed. */
   coordinates: { lat: number; lng: number };
 };
 

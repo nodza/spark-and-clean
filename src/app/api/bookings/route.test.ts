@@ -150,8 +150,7 @@ describe("POST /api/bookings confirm coupon", () => {
     const payload = writtenPayload();
     const collectionFeeRand = payload.collectionFeeRand;
     expect(payload.collectionTrips).toBe(2);
-    expect(collectionFeeRand).toEqual(expect.any(Number));
-    expect(Number(collectionFeeRand)).toBeGreaterThan(0);
+    expect(collectionFeeRand).toBe(250);
     expect(payload.promotion).toEqual({
       couponId: "coupon-1",
       code: "SPARK10",
@@ -189,7 +188,7 @@ describe("POST /api/bookings confirm coupon", () => {
     expect(payload.promotion).toBeUndefined();
     expect(payload.couponCode).toBeUndefined();
     expect(payload.collectionTrips).toBe(2);
-    expect(collectionFeeRand).toBeGreaterThan(0);
+    expect(collectionFeeRand).toBe(250);
     expect(payload.estimatedPriceMin).toBe(estimate.totalMin + collectionFeeRand);
     expect(payload.estimatedPriceMax).toBe(estimate.totalMax + collectionFeeRand);
     expect(payload.paymentStatus).toBe("UNPAID");

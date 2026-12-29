@@ -27,6 +27,8 @@ import {
 import {
   branchForBooking,
   branchLabel,
+  isDriverCollection,
+  isDriverDelivery,
   isOfficeCollect,
   isOfficeDropoff,
 } from "@/lib/handover";
@@ -140,18 +142,17 @@ function JobDetailLabel({
 function CollectionFeeNote({ booking }: { booking: Booking }) {
   const fee = booking.collectionFeeRand;
   if (typeof fee !== "number" || fee <= 0) return null;
-  const km =
-    typeof booking.collectionDistanceKm === "number"
-      ? booking.collectionDistanceKm.toFixed(1)
-      : null;
-  const trips = booking.collectionTrips;
-  const detail =
-    km && (trips === 1 || trips === 2)
-      ? ` · ${km} km × ${trips === 1 ? "1 trip" : `${trips} trips`}`
-      : "";
+  const collect = isDriverCollection(booking);
+  const deliver = isDriverDelivery(booking);
+  const feeName =
+    collect && deliver
+      ? "collection and delivery fee"
+      : collect
+        ? "collection fee"
+        : "delivery fee";
   return (
     <p className="text-meta mt-[4px]" style={{ color: "#6b7280" }}>
-      Includes a R{fee} collection fee{detail}
+      Includes a R{fee} {feeName}
     </p>
   );
 }

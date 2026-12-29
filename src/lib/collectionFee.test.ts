@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COLLECTION_FEE_PER_KM_RAND,
+  COLLECTION_FEE_RAND,
   quoteCollectionFee,
   storedCollectionFeeRand,
 } from "@/lib/collectionFee";
@@ -18,11 +18,10 @@ describe("quoteCollectionFee", () => {
       coordinates: { lat: -26.1, lng: 28.05 },
     });
     expect(fee.trips).toBe(0);
-    expect(fee.distanceKm).toBe(0);
     expect(fee.feeRand).toBe(0);
   });
 
-  it("charges one trip for a driver collection and an office collect", () => {
+  it("charges the fixed fee for a driver collection and an office collect", () => {
     const fee = quoteCollectionFee({
       handoverIn: "collection",
       handoverOut: "collect",
@@ -33,13 +32,10 @@ describe("quoteCollectionFee", () => {
     });
     expect(fee.branchArea).toBe("Maitland");
     expect(fee.trips).toBe(1);
-    expect(fee.distanceKm).toBeGreaterThan(0);
-    expect(fee.feeRand).toBe(
-      Math.round(fee.distanceKm * COLLECTION_FEE_PER_KM_RAND)
-    );
+    expect(fee.feeRand).toBe(COLLECTION_FEE_RAND);
   });
 
-  it("charges two trips when we collect and deliver, including when handover is omitted", () => {
+  it("charges the fixed fee when we collect and deliver, including when handover is omitted", () => {
     const address = {
       city: "Cape Town",
       suburb: "Sea Point",
@@ -53,10 +49,8 @@ describe("quoteCollectionFee", () => {
     const omitted = quoteCollectionFee(address);
     expect(both.trips).toBe(2);
     expect(omitted.trips).toBe(2);
-    expect(both.feeRand).toBe(omitted.feeRand);
-    expect(both.feeRand).toBe(
-      Math.round(both.distanceKm * 2 * COLLECTION_FEE_PER_KM_RAND)
-    );
+    expect(both.feeRand).toBe(COLLECTION_FEE_RAND);
+    expect(omitted.feeRand).toBe(COLLECTION_FEE_RAND);
     expect(both.branchArea).toBe("Maitland");
   });
 
@@ -68,7 +62,7 @@ describe("quoteCollectionFee", () => {
     });
     expect(fee.branchArea).toBe("Kya Sand");
     expect(fee.trips).toBe(2);
-    expect(fee.feeRand).toBeGreaterThan(0);
+    expect(fee.feeRand).toBe(COLLECTION_FEE_RAND);
   });
 });
 
