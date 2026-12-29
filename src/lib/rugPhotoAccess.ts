@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/sessionJwt";
 type RugPhotoFields = {
   photos?: string[];
   labelPhotos?: string[];
+  collectionPhotos?: string[];
 };
 
 type PhotoBooking = {
@@ -22,7 +23,10 @@ function storedPhotoCount(booking: PhotoBooking): number {
   ];
   return lines.reduce(
     (count, line) =>
-      count + (line.photos?.length ?? 0) + (line.labelPhotos?.length ?? 0),
+      count +
+      (line.photos?.length ?? 0) +
+      (line.labelPhotos?.length ?? 0) +
+      (line.collectionPhotos?.length ?? 0),
     0
   );
 }
@@ -32,13 +36,14 @@ async function presentLine<T extends RugPhotoFields>(
   allowed: boolean
 ): Promise<T> {
   if (!allowed) {
-    return { ...line, photos: [], labelPhotos: [] };
+    return { ...line, photos: [], labelPhotos: [], collectionPhotos: [] };
   }
-  const [photos, labelPhotos] = await Promise.all([
+  const [photos, labelPhotos, collectionPhotos] = await Promise.all([
     presentPhotoList(line.photos),
     presentPhotoList(line.labelPhotos),
+    presentPhotoList(line.collectionPhotos),
   ]);
-  return { ...line, photos, labelPhotos };
+  return { ...line, photos, labelPhotos, collectionPhotos };
 }
 
 /**

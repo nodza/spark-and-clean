@@ -14,6 +14,7 @@ import {
   Tag,
 } from "lucide-react";
 import { RugPhotoGallery } from "@/components/booking/RugPhotoGallery";
+import { TechCollectionPhotos } from "@/components/tech/TechCollectionPhotos";
 import { RugTagCard } from "@/components/tech/RugTagIntake";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -444,6 +445,7 @@ export function TechJobRugCard({
   canEditPickupDetails,
   onSaveMeasurement,
   onSavePickupDetails,
+  onSaveCollectionPhotos,
   onTagged,
 }: {
   booking: Booking;
@@ -463,6 +465,9 @@ export function TechJobRugCard({
     color: string,
     notes: string
   ) => Promise<string | null | undefined>;
+  onSaveCollectionPhotos: (
+    photos: string[]
+  ) => Promise<string | null | undefined>;
   onTagged: (booking: Booking) => void;
 }) {
   const [editOpen, setEditOpen] = useState(false);
@@ -471,8 +476,9 @@ export function TechJobRugCard({
 
   const conditionPhotos = displayablePhotos(rug.photos);
   const labelPhotos = displayablePhotos(rug.labelPhotos);
+  const collectionPhotos = displayablePhotos(rug.collectionPhotos);
   const allPhotos = [...conditionPhotos, ...labelPhotos];
-  const coverPhoto = allPhotos[0];
+  const coverPhoto = allPhotos[0] ?? collectionPhotos[0];
   const lineDims = formatDimensions(rug.widthM, rug.lengthM);
   const hasSize = hasRugDimensions(rug.widthM, rug.lengthM);
   const lineAddOns = bookingAddOnLabels(rug.addOns);
@@ -595,6 +601,18 @@ export function TechJobRugCard({
             <SquarePen className="size-4" strokeWidth={2} aria-hidden />
             Edit size, colour & notes
           </button>
+        ) : null}
+
+        {canCollect || (rug.collectionPhotos?.length ?? 0) > 0 ? (
+          <div className="mt-4">
+            <TechCollectionPhotos
+              rug={rug}
+              title={galleryTitle}
+              canEdit={canCollect}
+              disabled={busy}
+              onSave={onSaveCollectionPhotos}
+            />
+          </div>
         ) : null}
 
         {photoCount > 0 ? (

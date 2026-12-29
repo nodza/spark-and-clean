@@ -82,6 +82,9 @@ export interface RugDetails {
   areaSqM: number;
   photos?: string[]; // private S3 keys, or a short-lived view URL in API responses
   labelPhotos?: string[]; // back-of-label / tag photos
+  /** Driver photos taken at collection. Separate from client booking photos. */
+  collectionPhotos?: string[];
+  collectionDamaged?: boolean;
   tagCode?: string;
   assetId?: string;
 }
@@ -108,6 +111,8 @@ export interface BookingRug {
   areaSqM: number;
   photos?: string[];
   labelPhotos?: string[];
+  collectionPhotos?: string[];
+  collectionDamaged?: boolean;
   addOns: RugAddOns;
   estimatedPriceMin: number;
   estimatedPriceMax: number;

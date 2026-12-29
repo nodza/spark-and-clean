@@ -69,7 +69,7 @@ describe("POST /api/uploads/rug-photos", () => {
     });
     expect(mocks.checkRateLimit).toHaveBeenCalledWith(
       "rug-photo:203.0.113.8",
-      30,
+      60,
       15 * 60 * 1000
     );
     expect(mocks.createRugPhotoUpload).toHaveBeenCalledWith("image/jpeg", 1200);

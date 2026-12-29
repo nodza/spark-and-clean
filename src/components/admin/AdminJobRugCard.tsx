@@ -64,7 +64,8 @@ export function AdminJobRugCard({
   const multiRug = total > 1;
   const conditionPhotos = displayablePhotos(rug.photos);
   const labelPhotos = displayablePhotos(rug.labelPhotos);
-  const allPhotos = [...conditionPhotos, ...labelPhotos];
+  const collectionPhotos = displayablePhotos(rug.collectionPhotos);
+  const allPhotos = [...conditionPhotos, ...labelPhotos, ...collectionPhotos];
   const coverPhoto = allPhotos[0];
   const lineDims = formatDimensions(rug.widthM, rug.lengthM);
   const overlayName = multiRug
@@ -248,6 +249,14 @@ export function AdminJobRugCard({
               title={`${galleryTitle} label`}
               label="Label photos"
               photos={labelPhotos}
+              compact
+            />
+          ) : null}
+          {collectionPhotos.length > 0 ? (
+            <RugPhotoGallery
+              title={`${galleryTitle} collection`}
+              label="Collection photos"
+              photos={collectionPhotos}
               compact
             />
           ) : null}

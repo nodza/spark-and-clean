@@ -128,7 +128,15 @@ function sarahBooking(overrides: Record<string, unknown> = {}) {
       phone: "0820000000",
       email: "sarah@example.com",
     },
-    rug: { type: "Persian", areaSqM: 6, tagCode: "SC-RUG-1" },
+    rug: {
+      type: "Persian",
+      areaSqM: 6,
+      tagCode: "SC-RUG-1",
+      collectionPhotos: [
+        "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+        "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+      ],
+    },
     collectionConfirmation: {
       signatureKey:
         "booking-signatures/2026/10/11111111-1111-4111-8111-111111111111.png",
@@ -326,6 +334,28 @@ describe("PATCH /api/bookings/[id] loyalty punch", () => {
     expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it("lets a technician mark a job collected without collection photos", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(
+        sarahBooking({
+          status: "SCHEDULED",
+          rug: { type: "Persian", areaSqM: 6, tagCode: "SC-RUG-1" },
+        })
+      )
+    );
+
+    const res = await patch({ status: "COLLECTED" });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalled();
+  });
+
   it("restores the previous status when the punch cannot be saved", async () => {
     mocks.punchOnce.mockRejectedValue(new Error("Could not award the loyalty punch."));
     mocks.deleteBookingSignature.mockResolvedValue(undefined);
@@ -474,6 +504,10 @@ describe("PATCH /api/bookings/[id] measured size", () => {
             lengthM: null,
             areaSqM: 0,
             tagCode: "SC-RUG-1",
+            collectionPhotos: [
+              "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+              "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+            ],
           },
         })
       )
@@ -506,6 +540,10 @@ describe("PATCH /api/bookings/[id] measured size", () => {
             lengthM: 4,
             areaSqM: 20,
             tagCode: "SC-RUG-1",
+            collectionPhotos: [
+              "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+              "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+            ],
           },
         })
       )
@@ -663,6 +701,37 @@ describe("PATCH /api/bookings/[id] pickup rug details", () => {
     expect(mocks.bookingFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it("lets the assigned technician save collection photos for a rug", async () => {
+    mocks.getSession.mockResolvedValue({
+      id: "tech-1",
+      email: "mark@example.com",
+      role: "technician",
+      driverProfileId: "driver_mark",
+    });
+    mocks.bookingFindOne.mockImplementation(() =>
+      lean(sarahBooking({ status: "SCHEDULED" }))
+    );
+    const photos = [
+      "rug-photos/2026/12/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg",
+      "rug-photos/2026/12/bbbbbbbb-cccc-4ddd-8eee-ffffffffffff.jpg",
+    ];
+
+    const res = await patch({
+      collectionPhotos: photos,
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.bookingFindOneAndUpdate).toHaveBeenCalledWith(
+      { id: "SC-SARAH" },
+      {
+        $set: expect.objectContaining({
+          "rug.collectionPhotos": photos,
+        }),
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
   it("does not allow clients to update pickup rug details", async () => {
     mocks.getSession.mockResolvedValue({ id: sarahId, role: "client" });
 
@@ -774,6 +843,7 @@ describe("GET /api/bookings/[id] rug photos", () => {
             areaSqM: 6,
             photos: [RUG_KEY],
             labelPhotos: [RUG_KEY],
+            collectionPhotos: [RUG_KEY],
           },
         })
       )
@@ -788,6 +858,7 @@ describe("GET /api/bookings/[id] rug photos", () => {
       `https://signed.example/${RUG_KEY}?expires=900`,
     ]);
     expect(payload.rug.labelPhotos).toEqual(payload.rug.photos);
+    expect(payload.rug.collectionPhotos).toEqual(payload.rug.photos);
     expect(JSON.stringify(payload)).not.toContain(`"${RUG_KEY}"`);
   });
 
@@ -830,6 +901,7 @@ describe("GET /api/bookings/[id] rug photos", () => {
     const payload = await (await get()).json();
     expect(payload.rug.photos).toEqual([]);
     expect(payload.rug.labelPhotos).toEqual([]);
+    expect(payload.rug.collectionPhotos).toEqual([]);
     expect(JSON.stringify(payload)).not.toContain("rug-photos/");
     expect(JSON.stringify(payload)).not.toContain("signed.example");
   });

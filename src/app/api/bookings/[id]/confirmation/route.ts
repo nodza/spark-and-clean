@@ -132,7 +132,6 @@ export async function POST(request: Request, { params }: Params) {
         { status: 409 }
       );
     }
-
     const driver = await Driver.findOne({ id: driverProfileId })
       .select({ name: 1 })
       .lean();
